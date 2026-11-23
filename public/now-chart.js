@@ -275,7 +275,7 @@
       const fair=bestSide==='UP'?fairValue.upFair:fairValue.downFair;
       const edge=bestSide==='UP'?fairValue.upEdge:fairValue.downEdge;
       if(Number.isFinite(edge)){
-        const flowTag=fairValue.highGamma?' · ⚡GAMMA':(Number.isFinite(fairValue.obi)?` · OBI ${fairValue.obi>=0?'+':''}${Math.round(fairValue.obi*100)}%`:'');
+        const flowTag=fairValue.twapLockedSide?` · 🔒TWAP ${fairValue.twapLockedSide}`:(fairValue.panicFadeSide?` · 🎯FADE ${fairValue.panicFadeSide}`:(fairValue.highGamma?' · ⚡GAMMA':(Number.isFinite(fairValue.obi)?` · OBI ${fairValue.obi>=0?'+':''}${Math.round(fairValue.obi*100)}%`:'')));
         const fTxt=`FAIR ${bestSide} ${fair.toFixed(0)}¢ (${edge>=0?'+':''}${edge.toFixed(1)}¢)${flowTag}`;
         const fCol=edge>=2?'#4ade80':edge>=0?'#fbbf24':'#94a3b8';
         svg.append(el('rect',{x:L+8,y:T+6,width:214,height:24,rx:6,fill:'rgba(15,23,20,0.86)',stroke:'rgba(148,163,184,0.3)'}));

@@ -1,0 +1,120 @@
+'use strict';
+(() => {
+  const MAX_PTS = 300;
+  const hist = { ticker: null, pts: [] };
+  const feeFor = (c, p) => Math.ceil(0.07 * c * p * (1 - p) * 100) / 100;
+
+  function solveTargetBid(count, totalCost, targetNet, isLive) {
+    for (let cents = 1; cents <= 99; cents++) {
+      const p = cents / 100;
+      const fee = isLive ? feeFor(count, p) : 0;
+      const net = count * p - fee - totalCost;
+      if (net >= targetNet) return cents;
+    }
+    return 99;
+  }
+
+  function render(state) {
+    const plot = document.getElementById('contractChartPlot');
+    const readout = document.getElementById('contractChartReadout');
+    const badge = document.getElementById('contractChartBadge');
+    if (!plot || !readout || !badge) return;
+
+    const q = state?.quote;
+    const mkt = state?.market;
+    const own = state?.open && state.open.count > 0 ? state.open : null;
+    if (!q || !mkt || q.ticker !== mkt.ticker) {
+      badge.textContent = 'WAITING';
+      readout.textContent = 'Waiting for live Kalshi contract quotes…';
+      return;
+    }
+
+    if (hist.ticker !== mkt.ticker) {
+      hist.ticker = mkt.ticker;
+      hist.pts = [];
+    }
+
+    const now = state.serverTime || Date.now();
+    const last = hist.pts.at(-1);
+    if (!last || now - last.t >= 400) {
+      hist.pts.push({
+        t: now,
+        upBid: Number(q.upBid) || null,
+        upAsk: Number(q.upAsk) || null,
+        downBid: Number(q.downBid) || null,
+        downAsk: Number(q.downAsk) || null,
+      });
+      while (hist.pts.length > MAX_PTS) hist.pts.shift();
+    }
+
+    const focusSide = own ? (own.side === 'yes' ? 'UP' : 'DOWN') : ((q.upAsk || 0) >= (q.downAsk || 0) ? 'UP' : 'DOWN');
+    const bidKey = focusSide === 'UP' ? 'upBid' : 'downBid';
+    const askKey = focusSide === 'UP' ? 'upAsk' : 'downAsk';
+    const curBid = q[bidKey];
+    const curAsk = q[askKey];
+    const spread = Number.isFinite(curBid) && Number.isFinite(curAsk) ? Math.max(0, curAsk - curBid) : null;
+
+    badge.textContent = `${focusSide} ${curBid ?? '--'}¢ / ${curAsk ?? '--'}¢${spread != null ? ` (${spread}¢)` : ''}`;
+    badge.className = 'tag ' + (spread != null && spread <= 3 ? 'good' : 'warn');
+
+    const W = 680, H = 195, L = 38, R = W - 14, T = 16, B = H - 22;
+    const pts = hist.pts.filter(p => Number.isFinite(p[bidKey]) || Number.isFinite(p[askKey]));
+    if (pts.length < 2) {
+      readout.textContent = `Collecting ${focusSide} contract ticks (${curBid ?? '--'}¢ bid / ${curAsk ?? '--'}¢ ask)…`;
+      return;
+    }
+
+    const t0 = pts[0].t, t1 = Math.max(t0 + 1000, pts.at(-1).t);
+    const x = t => L + ((t - t0) / (t1 - t0)) * (R - L);
+    const y = c => B - ((Math.max(1, Math.min(99, c)) - 1) / 98) * (B - T);
+
+    const lineCol = focusSide === 'UP' ? '#4ade80' : '#f87171';
+    let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;background:rgba(10,15,24,0.65);border-radius:10px;">`;
+
+    for (const c of new Array(20, 50, 80)) {
+      const yy = y(c);
+      svg += `<line x1="${L}" x2="${R}" y1="${yy}" y2="${yy}" stroke="rgba(148,163,184,0.16)" stroke-dasharray="${c === 50 ? '4 4' : '2 4'}"/>`;
+      svg += `<text x="${L - 5}" y="${yy + 3}" fill="#64748b" font-size="10" text-anchor="end" font-family="ui-monospace,monospace">${c}¢</text>`;
+    }
+
+    const y78 = y(78), y52 = y(52);
+    svg += `<rect x="${L}" y="${y78}" width="${R - L}" height="${y52 - y78}" fill="rgba(56,189,248,0.06)"/>`;
+
+    let posNote = '';
+    if (own) {
+      const isLive = state.settings?.mode === 'live';
+      const entryCents = Math.round(own.avg * 100);
+      const totalCost = own.entryCostTotal ?? (own.avg * own.count + (own.fee || 0));
+      const targetDollars = Number(state.settings?.netProfit?.[isLive ? 'live' : 'paper']?.upDollars ?? 1.5);
+      const beCents = solveTargetBid(own.count, totalCost, 0.01, isLive);
+      const tgtCents = solveTargetBid(own.count, totalCost, targetDollars, isLive);
+
+      const drawLevel = (c, col, dash, lbl) => {
+        const yy = y(c);
+        svg += `<line x1="${L}" x2="${R}" y1="${yy}" y2="${yy}" stroke="${col}" stroke-width="1.3" stroke-dasharray="${dash}"/>`;
+        svg += `<text x="${R - 4}" y="${Math.max(T + 10, yy - 4)}" fill="${col}" font-size="10" font-weight="800" text-anchor="end" font-family="ui-monospace,monospace">${lbl}</text>`;
+      };
+      drawLevel(entryCents, '#e2e8f0', '3 3', `ENTRY ${entryCents}¢`);
+      drawLevel(beCents, '#fbbf24', '5 3', `BE ${beCents}¢`);
+      drawLevel(tgtCents, '#34d399', '0', `+$${targetDollars.toFixed(2)} @ ${tgtCents}¢`);
+      posNote = ` · Holding ${own.count}x ${focusSide} @ ${entryCents}¢ · Break-even ${beCents}¢ · Net target ${tgtCents}¢`;
+    }
+
+    const askPts = pts.filter(p => Number.isFinite(p[askKey])).map(p => `${x(p.t).toFixed(1)},${y(p[askKey]).toFixed(1)}`).join(' ');
+    const bidPts = pts.filter(p => Number.isFinite(p[bidKey])).map(p => `${x(p.t).toFixed(1)},${y(p[bidKey]).toFixed(1)}`).join(' ');
+    if (askPts) svg += `<polyline fill="none" stroke="${lineCol}" stroke-opacity="0.45" stroke-width="1.3" stroke-dasharray="3 3" points="${askPts}"/>`;
+    if (bidPts) svg += `<polyline fill="none" stroke="${lineCol}" stroke-width="2.2" points="${bidPts}"/>`;
+
+    const lastPt = pts.at(-1);
+    if (Number.isFinite(lastPt[bidKey])) {
+      svg += `<circle cx="${x(lastPt.t).toFixed(1)}" cy="${y(lastPt[bidKey]).toFixed(1)}" r="3.5" fill="${lineCol}"/>`;
+    }
+
+    svg += `</svg>`;
+    plot.innerHTML = svg;
+    readout.textContent = `${focusSide} Bid ${curBid ?? '--'}¢ (solid) · Ask ${curAsk ?? '--'}¢ (dashed) · Shaded zone = 52¢–78¢ sweet spot${posNote}`;
+  }
+
+  window.ContractChart = { render };
+  setInterval(() => { if (window.__lastSgState) render(window.__lastSgState); }, 450);
+})();

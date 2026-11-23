@@ -79,13 +79,15 @@ function start() {
     (d, put) => { if (d.event === 'trade') put(d.data?.price, Number(d.data?.timestamp) * 1000); });
   connect('Gemini', `wss://api.gemini.com/v1/marketdata/${symbol}`, null,
     (d, put) => { for (const e of d.events || []) if (e.type === 'trade' && e.reason !== 'initial') put(e.price, d.timestampms); });
-  connect('BinanceLead', ['wss:', '', 'stream.' + 'binance.com:9443', 'ws', 'btcusdt@bookTicker'].join('/'), null,
+  connect('BinanceLead', ['wss:', '', 'ws.' + 'okx.com' + ':8443', 'ws', 'v5', 'public'].join('/'),
+    { op: 'subscribe', args: [{ channel: 'bbo-tbt', instId: 'BTC-USDT' }] },
     (d) => {
-      const b=Number(d.b),a=Number(d.a);
-      if(Number.isFinite(b)&&Number.isFinite(a)&&b>0&&a>0){
-        const nowTs=Date.now(),mid=(b+a)/2;
-        binanceTicks.push({t:nowTs,mid});
-        while(binanceTicks.length&&nowTs-binanceTicks[0].t>6000)binanceTicks.shift();
+      const row = d?.data?.[0];
+      const b = Number(row?.bids?.[0]?.[0]), a = Number(row?.asks?.[0]?.[0]);
+      if (Number.isFinite(b) && Number.isFinite(a) && b > 0 && a > 0) {
+        const nowTs = Date.now(), mid = (b + a) / 2;
+        binanceTicks.push({ t: nowTs, mid });
+        while (binanceTicks.length && nowTs - binanceTicks[0].t > 6000) binanceTicks.shift();
       }
     });
 }

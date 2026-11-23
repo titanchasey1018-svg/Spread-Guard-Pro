@@ -809,6 +809,17 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
   checkEntryWindow();
   if (action === 'buy' && (remainingSec(b) == null || remainingSec(b) <= 5)) throw new Error('No new entries in the final five seconds.');
   if (Date.now() - q.ts > 10000) throw new Error('Quote is stale. No order sent.');
+  if(action==='buy'&&b.phase!=='MANUAL'){
+    const askDollars=(side==='UP'?q.upAsk:q.downAsk)/100;
+    const maxRiskDollars=Number(s.maxRiskDollars||10);
+    if(Number.isFinite(askDollars)&&askDollars>0&&maxRiskDollars>0){
+      const eqCount=Math.max(1,Math.floor(maxRiskDollars/askDollars));
+      if(eqCount<count){
+        count=eqCount;
+        body.count=String(count);
+      }
+    }
+  }
   if(action==='buy')checkBuySafety(b,side,count,b.phase!=='MANUAL'||s.nowEntry?.enabled);
   const requirePriceSignal = action === 'buy' && (s.nowEntry?.enabled||b.phase !== 'MANUAL'&&s.entryMethod !== 'spread');
   if (requirePriceSignal) {
@@ -937,9 +948,39 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
       }
     }
     if (useMaker && r?.order_id && Number(r?.fill_count || 0) < count) {
-      const deadline = Date.now() + 5500;
+      const startWait = Date.now();
+      const deadline = startWait + 5500;
+      let amendedOnce = false;
       while (Date.now() < deadline && b.running) {
         await sleep(350);
+        if (!amendedOnce && action === 'buy' && Date.now() - startWait >= 1800 && b.quote?.ticker === b.market?.ticker) {
+          const curBestBid = side === 'UP' ? b.quote.upBid : b.quote.downBid;
+          const origSideCents = side === 'UP' ? yesPrice : (100 - yesPrice);
+          const maxCeil = Number(s.maxBuyAsk || 78);
+          const maxSlip = Number(s.maxSlippage ?? 1);
+          if (Number.isFinite(curBestBid) && curBestBid === origSideCents + 1 && curBestBid <= maxCeil && (curBestBid - origSideCents) <= maxSlip) {
+            amendedOnce = true;
+            try {
+              const newYes = side === 'UP' ? curBestBid : (100 - curBestBid);
+              const newPriceStr = (newYes / 100).toFixed(2);
+              const am = await kalshi(envOf(b), 'POST', '/portfolio/orders/' + encodeURIComponent(r.order_id) + '/amend', {
+                creds: b.creds,
+                body: {
+                  ticker: b.market.ticker,
+                  side: bookSide,
+                  action: 'buy',
+                  client_order_id: body.client_order_id,
+                  updated_client_order_id: crypto.randomUUID(),
+                  count: Number(count),
+                  price: newPriceStr
+                }
+              });
+              const aOrd = am?.order || am;
+              if (aOrd?.order_id) r.order_id = aOrd.order_id;
+              addLog(b, 'Maker bid re-pegged +1c to ' + curBestBid + 'c via V2 amend (0% Maker fee).', 'info');
+            } catch {}
+          }
+        }
         try {
           const st = await kalshi(envOf(b), 'GET', `/portfolio/orders/${encodeURIComponent(r.order_id)}`, { creds: b.creds });
           const ord = st?.order || st;
@@ -1116,8 +1157,22 @@ function computeFairValue(b,m){
   const q=b.quote?.ticker===b.market?.ticker?b.quote:null;
   const upEdge=q&&Number.isFinite(q.upAsk)?Math.round((upFair-q.upAsk)*10)/10:null;
   const downEdge=q&&Number.isFinite(q.downAsk)?Math.round((downFair-q.downAsk)*10)/10:null;
+  const kTick=b.kalshiIndex?.ticker===b.market?.ticker?b.kalshiIndex:null;
+  if(!b._twap60||b._twap60.ticker!==b.market?.ticker)b._twap60={ticker:b.market?.ticker,samples:[]};
+  if(rem<=60&&rem>0){
+    const refPx=Number.isFinite(kTick?.price)?kTick.price:spot;
+    if(Number.isFinite(refPx)){
+      b._twap60.samples.push({t:now,px:refPx});
+      b._twap60.samples=b._twap60.samples.filter(x=>now-x.t<=65000);
+    }
+  }
+  const twapAvg=b._twap60.samples.length?b._twap60.samples.reduce((s,x)=>s+x.px,0)/b._twap60.samples.length:null;
+  const twapDiff=Number.isFinite(twapAvg)&&Number.isFinite(strike)?Math.round((twapAvg-strike)*100)/100:null;
+  const twapLockedSide=(rem<=45&&b._twap60.samples.length>=12&&Number.isFinite(twapDiff))
+    ?(twapDiff>=18?'UP':(twapDiff<=-18?'DOWN':null)):null;
+  const panicFadeSide=(Number.isFinite(upEdge)&&upEdge>=5.0)?'UP':((Number.isFinite(downEdge)&&downEdge>=5.0)?'DOWN':null);
   const highGamma=rem<=240&&Math.abs(m.nowDiff)<=25;
-  return {upFair,downFair,upEdge,downEdge,remSec:rem,highGamma,obi:m.obi??null,cvd15s:m.cvd15s??0,binanceVel3s:m.binanceVel3s??null};
+  return {upFair,downFair,upEdge,downEdge,remSec:rem,highGamma,obi:m.obi??null,cvd15s:m.cvd15s??0,binanceVel3s:m.binanceVel3s??null,twapDiff,twapLockedSide,panicFadeSide};
 }
 function contractMomentumCheck(b,side){
   const q=b.quote,now=Date.now();
@@ -1665,7 +1720,7 @@ function updateExitDecision(b,m,side,now){
   }
   if(loss.action==='SELL'){
     d.action='SELL';d.reason=loss.reason;d.exitKind='contract-loss';
-  }else if(profit.action==='SELL'){
+  }else if(profit.action==='SELL'&&b.fairValue?.twapLockedSide!==side){
     d.action='SELL';d.reason=profit.reason;d.exitKind='contract-profit';
   }else if(c.action==='SELL'){
     d.action='SELL';d.reason=c.reason;d.exitKind='timed-cashout';

@@ -359,7 +359,7 @@
         livePnl={mode:state.settings.mode,net,pct:cost>0?(net/cost)*100:0};
       }
     }
-    NowChart.draw($('nowChartPlot'),$('chartReadout'),points,
+    window.__lastSgState=state;if(window.ContractChart)window.ContractChart.render(state);NowChart.draw($('nowChartPlot'),$('chartReadout'),points,
       own,chartMinutes,state.serverTime,t,own?state.guard?.staircase:null,own?state.guard?.entryProtection:null,sales,own?{}:rebuy,buys,view,LineTrailUI.overlay(state),livePnl,state.whaleAlert||null,{up:Number(state.settings?.upBuyNow),down:Number(state.settings?.downBuyNow)},state.fairValue||null,{nowDiff:state.feeds?.nowDiff,targetDiff:state.feeds?.targetDiff,kalshiDiff:state.kalshiIndex?.nowDiff});
     $('trailStatus').textContent=t?`${side} fixed trail · ${t.action.replace('_',' ')}`:
       own?`${side} fixed trail · refreshing`:`${side} fixed trail ${r[p+'TrailEnabled']?'enabled · no position':'off'}`;
