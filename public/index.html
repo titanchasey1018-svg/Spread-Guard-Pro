@@ -1,0 +1,728 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111715">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="description" content="Crypto price monitoring and separate Kalshi trading setups.">
+  <meta name="spread-guard-ui-version" content="62-net-profit-paper">
+  <title>Spread Guard</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://api.fontshare.com">
+  <link href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css?v=62-fee-reference">
+  <script>window.__API__ = "__PORT_5100__";</script>
+  <script src="./trailing-engine.js?v=39" defer></script>
+  <script src="./price-refresh.js" defer></script>
+  <script src="./cashout-engine.js?v=21" defer></script>
+  <script src="./volume-engine.js?v=61" defer></script>
+  <script src="./guard-engine.js?v=61" defer></script>
+  <script src="./buy-signal.js" defer></script>
+  <script src="./low-high-spread.js?v=43" defer></script>
+  <script src="./buy-conditions.js?v=47" defer></script>
+  <script src="./now-entry-engine.js?v=46" defer></script>
+  <script src="./now-entry-editor.js?v=43" defer></script>
+  <script src="./barrier-buy-value.js?v=40" defer></script>
+  <script src="./now-entry-ui.js?v=46" defer></script>
+  <script src="./buy-conditions-ui.js?v=47" defer></script>
+  <script src="./now-entry-examples.js?v=43" defer></script>
+  <script src="./now-exit-engine.js?v=48" defer></script>
+  <script src="./now-exit-ui.js?v=48" defer></script>
+  <script src="./now-exit-help.js?v=48" defer></script>
+  <script src="./net-profit-engine.js?v=62" defer></script>
+  <script src="./net-profit-ui.js?v=62" defer></script>
+  <script src="./chart-view.js?v=51" defer></script>
+  <script src="./now-chart.js?v=55" defer></script>
+  <script src="./option-help.js?v=61" defer></script>
+  <script src="./safety-engine.js?v=49" defer></script>
+  <script src="./following-trail-engine.js?v=52" defer></script>
+  <script src="./following-trail-ui.js?v=52" defer></script>
+  <script src="./safety-ui.js?v=52" defer></script>
+  <script src="./signed-activation.js?v=24" defer></script>
+  <script src="./entry-window.js?v=41" defer></script>
+  <script src="./entry-window-ui.js?v=41" defer></script>
+  <script src="./buy-sound.js?v=50" defer></script>
+  <script src="./candle-reversal-engine.js?v=54" defer></script>
+  <script src="./candle-reversal-ui.js?v=55" defer></script>
+  <script src="./line-trail-engine.js?v=55" defer></script>
+  <script src="./line-trail-ui.js?v=55" defer></script>
+  <script src="./app.js?v=62" defer></script>
+  <script src="./compact-navigation.js?v=62" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to dashboard</a>
+  <div class="app">
+    <header class="top">
+      <div><div class="eyebrow"><span id="activeCoinPair">BTC / USD</span> <span class="muted">· INDEPENDENT COPY</span></div><h1>Spread Guard</h1></div>
+      <div class="top-actions"><span class="chip" id="modeChip">LOADING</span><button id="openSettings" class="button secondary" aria-label="Settings" disabled>Settings</button></div>
+    </header>
+    <p class="small muted profile-status" id="dashboardProfile">Settings profile: loading…</p>
+    <section class="notice" aria-label="Session connection">
+      <p id="sessionStatus" role="status" data-testid="status-session">Checking this session. Another session may still be trading.</p>
+      <button id="openSession" class="text-button" data-testid="button-session">Reconnect / session recovery</button>
+    </section>
+    <section class="panel coin-panel" id="coinPanel" hidden aria-labelledby="coinPanelTitle">
+      <div class="panel-top"><h2 id="coinPanelTitle">Coin workspace</h2></div>
+      <div class="coin-options" role="group" aria-label="Select coin">
+        <button type="button" class="button secondary" data-coin="BTC" aria-pressed="true"><strong>BTC</strong><span>Bitcoin</span></button>
+        <button type="button" class="button secondary" data-coin="ETH" aria-pressed="false" disabled><strong>ETH</strong><span>Ethereum</span></button>
+        <button type="button" class="button secondary" data-coin="SOL" aria-pressed="false" disabled><strong>SOL</strong><span>Solana</span></button>
+      </div>
+      <p id="coinStatus" class="small muted" role="status"></p>
+      <div id="coinReview" class="notice" hidden>
+        <p id="coinReviewText" class="small"></p>
+        <button id="confirmCoinSetup" type="button" class="button secondary">Confirm settings review</button>
+      </div>
+    </section>
+    <section id="sessionReconnectGate" class="panel" hidden aria-labelledby="sessionReconnectTitle">
+      <h2 id="sessionReconnectTitle">Reconnect to your saved bot</h2>
+      <p class="small muted">This view is not connected to a saved session. No new bot has been created, and no default profile has been loaded. Older bots can keep running on the server even when your phone closes.</p>
+      <p class="small muted">Use your private recovery code, or verify the original Kalshi key inside the recovery dialog. Reconnecting does not start or stop trading. Never send keys or recovery codes in chat.</p>
+      <button id="reconnectGateButton" class="button primary full">Reconnect to my saved bot</button>
+    </section>
+    <main id="main" hidden>
+      <section class="market-strip" aria-label="Current Kalshi market">
+        <div class="market-id"><span class="eyebrow" id="marketCoinLabel">KALSHI · 15-MINUTE BTC</span><div id="tickerName">Finding current market…</div></div>
+        <div class="market-target"><span class="eyebrow">TARGET PRICE</span><strong id="strikePrice">--</strong></div>
+        <div class="market-clock"><span class="eyebrow">UNTIL CLOSE</span><strong id="clock">--:--</strong></div>
+      </section>
+      <div id="connectionBanner" class="notice" hidden role="status"></div>
+      <div id="upgradeStatus" class="notice" hidden role="status"></div>
+      <section class="ticker-grid" aria-label="Live crypto prices">
+        <article class="panel ticker"><div class="panel-top"><h2 id="coinbaseTitle">Coinbase BTC</h2><span class="feed-dot" id="coinbaseStatus">Connecting</span></div><div class="price" id="coinbasePrice">--</div><div class="muted small" id="coinbasePair">BTC / USD · last received trade</div></article>
+        <article class="panel ticker"><div class="panel-top"><h2>All exchanges</h2><span class="feed-dot" id="aggregateStatus">Connecting</span></div><div class="price" id="aggregatePrice">--</div><details class="venue-details"><summary id="venueSummary">Waiting for venues</summary><div id="venueRows"></div><p>Equal-weight fresh USD last trades, including Coinbase. Native aggr-style feed, not a direct aggr.trade connection.</p></details></article>
+      </section>
+      <section class="derived-grid" aria-label="Spread and target comparisons">
+        <article class="panel metric"><div><h2>Exchange spread</h2><p class="muted small">All exchanges − Coinbase</p></div><strong id="spreadValue">--</strong></article>
+        <article class="panel metric"><div><h2>All vs target</h2><p class="muted small">All exchanges − Kalshi target</p></div><strong id="targetValue">--</strong></article>
+        <article class="panel metric now-metric"><div><h2>Now vs target</h2><p class="muted small">Coinbase − Kalshi target</p></div><strong id="nowValue">--</strong><p class="small muted">Used by your trading rules</p></article>
+        <article class="panel metric now-metric index-metric"><div><h2><span id="kalshiIndexHelpTitle">Kalshi Now vs target</span></h2><p id="kalshiIndexBasis" class="muted small">CF BRTI − same target</p></div><strong id="kalshiIndexDiff">--</strong><p id="kalshiIndexPrice" class="small muted">Full BTC price --</p><span id="kalshiIndexStatus" class="feed-dot">Connecting</span></article>
+      </section>
+      <p id="kalshiIndexReason" class="small muted">The large signed Kalshi Now value is used only when its low/high checkbox is selected. The smaller full coin price is display-only. Trailing and exits use Coinbase Now.</p>
+      <p id="priceRefreshStatus" class="small muted">Connecting to fast price display…</p>
+      <section class="panel now-chart" aria-label="Live Now chart">
+        <div class="panel-top"><div><h2>Live Now chart</h2><p class="small muted">Coinbase minus target · signed USD</p></div><div class="chart-ranges" aria-label="Chart time range"><button id="chart5m" aria-pressed="false">5m</button><button id="chart15m" aria-pressed="true">15m</button></div></div>
+        <div class="chart-toolbar" role="group" aria-label="Chart zoom and navigation">
+          <button id="chartZoomIn" type="button">Zoom in</button>
+          <button id="chartZoomOut" type="button">Zoom out</button>
+          <button id="chartEarlier" type="button">Earlier</button>
+          <button id="chartLater" type="button">Later</button>
+          <button id="chartReset" type="button">Reset / Live</button>
+        </div>
+        <p id="chartZoomStatus" class="small muted" role="status"></p>
+        <p id="chartStatus" class="small muted" role="status">Waiting for observed prices.</p>
+        <p id="chartBuyCompatibility" class="notice small" hidden></p>
+        <div id="nowChartPlot" class="chart-plot"></div>
+        <div class="chart-legend"><span class="chart-now">Now</span><span class="chart-zero">Zero baseline</span><span class="chart-best" id="legendBest" hidden>Position best</span><span class="chart-exit" id="legendExit" hidden>Trailing exit</span><span class="chart-stair" id="legendStair" hidden>Staircase barrier</span><span class="chart-entry" id="legendEntry" hidden>Entry Now</span><span class="chart-entry-stop" id="legendEntryStop" hidden>Entry protection stop</span><span class="chart-sold" id="legendSold" hidden>Sold line / sale markers</span><span class="chart-rebuy" id="legendRebuy" hidden>Optional rebuy level</span></div>
+        <p id="soldPointStatus" class="small muted" role="status"></p>
+        <p id="chartBarrierBuyStatus" class="small muted" role="status" data-testid="chart-barrier-buy-status" hidden></p>
+        <div class="sold-line-actions"><button id="editSoldReentry" class="text-button">Set buy-back levels</button></div>
+        <p id="chartReadout" class="small muted">Point or touch the chart to inspect.</p>
+        <div class="trailing-summary"><strong>Optional trailing-line sell</strong><p id="lineTrailChartStatus" class="small muted" role="status">UP OFF · DOWN OFF.</p><button id="editLineTrail" class="text-button">Edit trailing-line sell</button></div>
+        <div class="trailing-summary"><strong id="trailStatus">Trailing exits off</strong><p id="trailDetail" class="small muted">Enable separately in the UP / DOWN rules below.</p><button id="editTrail" class="text-button">Edit trailing exit</button></div>
+        <div class="trailing-summary"><strong id="stairStatus">Staircase exits off</strong><p id="stairDetail" class="small muted">Optional entry-relative barriers, independently enabled for UP / DOWN.</p><button id="editStair" class="text-button">Edit staircase exit</button></div>
+        <div class="trailing-summary"><strong id="entryProtectionStatus" data-testid="status-entry-protection">Entry protection off</strong><p id="entryProtectionDetail" class="small muted" data-testid="detail-entry-protection">Optional protection from the first buy, before any favorable step.</p><button id="editEntryProtection" class="text-button" data-testid="edit-entry-protection">Edit entry protection</button></div>
+        <div class="trailing-summary"><strong>Contract-profit trailing</strong><p id="profitTrailSummary" class="small muted" role="status" data-testid="status-profit-trail-summary">Waiting for backend profit-protection status.</p><button id="editProfitTrail" class="text-button" data-testid="button-edit-profit-trail">Review profit and loss protection</button></div>
+        <p class="micro-note">Zoom changes this display only, never orders or rules. Tap a BUY triangle or SOLD diamond to inspect its recorded time and value. Review is limited to the last 15m and advances if older samples expire. Only recorded current-market data is shown; missing older BUY values are not reconstructed. Chart samples restart with the server; saved trade markers remain. Dollar distance is not contract profit.</p>
+      </section>
+      <section class="panel candle-chart" aria-labelledby="candleChartTitle">
+        <div class="panel-top"><div><h2 id="candleChartTitle">BTC candle chart</h2><p id="candleChartSource" class="small muted">Coinbase BTC/USD candles · 1 minute · not Kalshi Now</p></div><span id="candleChartBadge" class="tag">WAITING</span></div>
+        <label class="small" for="candleChartRange">Display candles</label>
+        <select id="candleChartRange"><option value="15">Last 15</option><option value="30">Last 30</option><option value="60">Last 60</option></select>
+        <p id="candleChartStatus" class="small muted" role="status">Waiting for candle data.</p>
+        <div id="candleChartPlot" class="candle-plot"></div>
+        <p id="candleChartReadout" class="small muted">Tap a candle to inspect its open, high, low and close.</p>
+        <p id="candleLineTrailStatus" class="small muted" role="status">Optional trailing line: OFF.</p>
+        <p class="micro-note">Green: above its own open. Red: below its own open. Hollow/dashed bars have partial or gapped observations. No historical candles are invented; the first partial minute cannot qualify an exit. Chart display never enables trading.</p>
+      </section>
+      <div class="workspace">
+        <div class="monitor-column">
+          <section class="panel decision" aria-label="Position exit monitor">
+            <div class="panel-top"><h2>Position monitor</h2><span id="positionChip" class="tag">NO POSITION</span></div>
+            <div class="decision-heading"><span id="decisionDot" class="status-dot"></span><h3 id="guardAction">Waiting for prices</h3></div>
+            <p id="guardReason" class="muted">Connect to the server to load the strategy.</p>
+            <p id="positionSyncStatus" class="notice" hidden role="status"></p>
+            <div id="legacySellChecks">
+            <div class="qualification"><div class="panel-top small"><span id="qualifyLabel">Spread qualification</span><strong id="qualifyTime">0.0 / 5.0s</strong></div><progress id="qualifyProgress" max="5" value="0" aria-label="Spread qualification"></progress></div>
+            <div class="qualification"><div class="panel-top small"><span>Wait before selling</span><strong id="sellWaitTime">0.0 / 0.0s</strong></div><progress id="sellWaitProgress" max="1" value="0" aria-label="Sell confirmation wait"></progress></div>
+            <div class="check-heading"><span class="eyebrow">ALL CHECKED RULES REQUIRED</span><span class="muted small" id="checksCount">0 / 3</span></div>
+            <div id="qualificationBlocker" class="notice small" role="status" hidden>
+              <strong id="qualificationBlockerTitle">Regular exit prerequisite not met</strong>
+              <p id="qualificationBlockerDetail"></p>
+              <button id="reviewQualification" class="text-button" type="button">Review qualification setting</button>
+              <p class="micro-note">Review only opens the setting. It never changes rules or sends an order.</p>
+            </div>
+            <ol id="guardChecks" class="checks"></ol>
+            </div>
+            <p id="nowOnlyStatus" class="notice small">Now-only exit is off.</p>
+            <p id="cashoutStatus" class="notice small" role="status">Timed percentage cash-out is off.</p>
+            <p id="positionProfitStatus" class="notice small" role="status" data-testid="status-position-profit">Contract-profit trailing is loading.</p>
+            <p class="micro-note" id="monitorNote">No position. The comparisons below are a preview only.</p>
+            <details class="low-high-sell" aria-labelledby="nowExitTitle">
+              <summary class="sell-editor-summary"><span id="nowExitTitle">LOW / HIGH sell settings</span><span id="nowExitBadge" class="tag">LOADING</span></summary>
+              <p class="small muted">Separate SELL rules for UP and DOWN. LOW sells at/below its levels; HIGH sells at/above. All checked sources within one group must pass. Either group can sell, but only the contract you hold.</p>
+              <p class="notice small">Default OFF. For each enabled side, these replace only the old regular checked-rule sell conditions. Independent loss, cash-out, entry protection, Now-only, trailing and staircase exits still work and can sell sooner. Manual sells are unchanged.</p>
+              <p class="micro-note">Applied SELL settings affect current and future positions. Buy settings are unchanged. Stop turns off automatic buys AND sells, keeping your position. Tap an i for read-only worked examples.</p>
+              <p id="nowExitCompatibility" class="notice small">LOW/HIGH selling is pending backend activation. Existing sell rules are unchanged.</p>
+              <div id="nowExitFields"></div>
+              <p id="nowExitSaveState" class="micro-note" role="status"></p>
+              <button id="applyNowExit" class="button primary full" disabled>Apply LOW/HIGH sell settings</button>
+              <button id="reloadNowExit" class="text-button" disabled>Reload saved sell settings</button>
+              <p id="nowExitFeedback" class="feedback" role="status"></p>
+            </details>
+            <details id="netProfitSection" class="net-profit-sell" aria-labelledby="netProfitTitle">
+              <summary class="sell-editor-summary"><span id="netProfitTitle">Sell at Net Profit %</span><span id="netProfitBadge" class="tag">LOADING</span></summary>
+              <p id="netProfitAvailability" class="notice small">Waiting for the backend.</p>
+              <p class="small muted">Independent exit for the side you hold. No Now move, trail or reversal required. Other enabled exits and manual sells are unchanged.</p>
+              <p class="small muted">Example: At 5%, a $5.00 filled buy cost including buy fees needs at least $5.25 after modeled sell fees. The Paper simulation waits for enough fresh bids to close the remainder and skips when data is missing.</p>
+              <div id="netProfitFields"></div>
+              <p id="netProfitSaveState" class="micro-note" role="status"></p>
+              <button id="applyNetProfit" type="button" class="button primary full" disabled>Apply net profit settings</button>
+              <button id="reloadNetProfit" type="button" class="text-button" disabled>Reload saved net profit settings</button>
+              <p id="netProfitFeedback" class="feedback" role="status"></p>
+              <details id="netProfitFeeReference" class="net-profit-fee-reference small">
+                <summary>Kalshi fee schedule and rounding</summary>
+                <p>Standard taker example: 100 contracts at $0.50 costs $1.75 in base fees at a multiplier of 1, before account rounding. Series and event fees can differ.</p>
+                <p>Paper uses modeled sell fees. The public schedule does not verify the fees paid or the balance rounding for a Demo or Live account.</p>
+                <p><a href="https://kalshi.com/fee-schedule" target="_blank" rel="noopener noreferrer">Official fee schedule</a> · <a href="https://docs.kalshi.com/getting_started/fee_rounding" target="_blank" rel="noopener noreferrer">API rounding rules</a></p>
+              </details>
+            </details>
+          </section>
+          <section class="panel now-entry-monitor" aria-labelledby="nowEntryTitle">
+            <div class="panel-top"><h2 id="nowEntryTitle">LOW / HIGH buy settings</h2><span id="nowEntryBadge" class="tag">LOADING</span></div>
+            <p class="small muted">Separate LOW and HIGH buy thresholds for UP and DOWN. Levels are signed dollars. Exchange spread is All exchanges minus Coinbase; the other sources compare with the target.</p>
+            <p id="nowEntryKalshiMigration" class="notice small" role="status" hidden></p>
+            <p id="nowEntryCompatibility" class="notice small">Existing thresholds and source checkboxes can be edited and applied while stopped. The new movement guard is NOT ACTIVE and its controls remain locked until an approved backend restart. Starts and manual buys remain paused in this view pending activation; manual sells remain available.</p>
+            <div id="nowEntryFields"></div>
+            <p id="nowEntryOwned" class="notice small" hidden>This position uses the Now-monitor protection captured when it was bought. Edits here affect future buys only.</p>
+            <details class="now-entry-help"><summary>How checked entries and protection work</summary>
+              <p class="small muted">All vs target = all-exchanges mean minus the Kalshi target. Kalshi Now = the large SIGNED Kalshi-index/reference minus target value, not the full BTC price. Now vs target = Coinbase BTC minus the target. Exchange spread = fresh all-exchanges mean minus Coinbase, including Coinbase in the mean. Example: mean $70,060 minus Coinbase $70,045 = +15. It is not the contract bid/ask gap. These are four separate choices, not Bitcoin's all-time high. Kalshi timing can differ from the Kalshi app; the source and age are shown on its card.</p>
+              <p class="small muted">Each UP/DOWN side has LOW and HIGH groups. LOW requires every checked value at/below its own threshold (≤); HIGH requires every checked value at/above (≥). Checked conditions within a group are AND. The two groups are alternatives (OR). Equality qualifies; a new crossing is not required. Unchecked conditions are ignored. An enabled group must have a checked condition. Both directions qualifying means no buy.</p>
+              <p class="small muted">Screenshot example: red Kalshi Now ▼ $26.90 means −26.90. With LOW set to −26.90, −30 passes and −20 fails. With HIGH set to −26.90, −20 passes and −30 fails. Equality passes in both. These comparisons apply to both UP and DOWN; choose the contract with the side heading.</p>
+              <p class="small muted">HIGH example: check All vs target ≥ +50, signed Kalshi Now ≥ +50, and Coinbase Now ≥ +40. Values +60 / +55 / +45 qualify. If Coinbase Now drops to +35, no entry even when the other two pass. LOW example: All vs target ≤ −50, signed Kalshi Now ≤ −50, and Coinbase Now ≤ −40; all three must pass together. Example figures are not recommended or proven profitable settings.</p>
+              <p class="small muted">When the top checkbox is ON and applied, this is the only buy-signal path. Old price/spread signals and manual Buy clicks cannot bypass it. Uncheck a condition to ignore that source; turn this mode OFF and Apply to return to your saved original entry method. Any selected source missing or stale blocks entry. Kalshi uses its authenticated index or labeled public chart reference, never substituted Coinbase data. Fresh executable quotes, enabled Safety/volume/protection/cash-out blocks and re-entry limits still apply. Manual buys may require the running bot's fresh safety confirmation.</p>
+              <p class="small muted">Fixed trail example: UP bought at Now −40, favorable activation move $20, pullback $15. It activates at −20; if best reaches −10, the barrier is −25. DOWN reverses the direction: bought at +40, activates at +20, best +10 gives a +25 barrier. Confirmation must remain breached for the chosen seconds.</p>
+              <p class="small muted">Staircase example: UP bought at +40 with $20 steps reaches +60 and locks +40, then reaches +80 and locks +60. DOWN bought at −40 reaches −60 and locks −40, then −80 locks −60. No staircase barrier exists before the first full step. Barriers never loosen for that position.</p>
+              <p class="small muted">This panel's trail and staircase choices are captured for new buys while this mode is enabled, including manual buys. Older positions keep their captured/original protection. Trailing and staircase ALWAYS use Coinbase Now vs target, not the raw Kalshi BTC price or All vs target. Other enabled exits can sell sooner; manual sells are not blocked by entry checkboxes. Protection requires the bot running and executable liquidity; no fill or loss prevention is guaranteed. Stop disables buys AND exits without closing positions. Apply, then save a settings profile to reuse these choices.</p>
+              <p class="small muted">Apply example: in UP buys, change HIGH Coinbase Now from +40 to +60 and click Apply UP buy settings. Only UP settings and the shared mode switch save; DOWN keeps its saved values AND any unfinished draft. Use the DOWN tab and its Apply button separately. Tabs do not enable or disable trading sides. Applying never starts or arms the bot. Save applied settings as a named profile in Settings to reuse both saved sides.</p>
+              <p class="small muted">Reload both sides discards ALL unsaved UP/DOWN edits and restores saved settings. If another view saved different values while you were editing, drafts are kept and Apply is disabled until you explicitly reload. Each circled-i button opens a read-only worked example. Done or Escape closes it without changing settings.</p>
+            </details>
+            <p id="nowEntrySaveState" class="micro-note" role="status"></p>
+            <button id="applyNowEntry" class="button primary full" disabled>Apply UP buy settings</button>
+            <p id="nowEntryApplyScope" class="micro-note"></p>
+            <button id="reloadNowEntry" class="text-button" disabled>Reload both sides from saved</button>
+            <p id="nowEntryFeedback" class="feedback" role="status"></p>
+          </section>
+          <section class="panel trading" aria-label="Trading controls">
+            <div class="panel-top"><h2>Kalshi contracts</h2><span id="botBadge" class="tag">STOPPED</span></div>
+            <div class="contract-grid">
+              <div class="contract up"><div class="contract-label">UP / YES <span id="heldUp" hidden>HELD</span></div><strong><span id="upAsk">--</span><small>¢</small></strong><div class="small muted">Sell bid <span id="upBid">--</span>¢</div></div>
+              <div class="contract down"><div class="contract-label">DOWN / NO <span id="heldDown" hidden>HELD</span></div><strong><span id="downAsk">--</span><small>¢</small></strong><div class="small muted">Sell bid <span id="downBid">--</span>¢</div></div>
+            </div>
+            <section class="contract-counter" aria-label="Contract flow">
+              <label class="rule-toggle"><input id="showContractCounter" type="checkbox" disabled>Show live contract flow</label>
+              <p id="contractCounterFeedback" class="micro-note" role="status"></p>
+              <div id="contractCounterDisplay" hidden>
+                <div class="contract-counter-labels">
+                  <div class="flow-up"><b>UP / YES</b><strong id="contractCounterUp">--</strong></div>
+                  <div class="flow-down"><b>DOWN / NO</b><strong id="contractCounterDown">--</strong></div>
+                </div>
+                <div id="contractCounterBar" class="contract-counter-bar" role="img" aria-label="Waiting for contract flow">
+                  <span id="contractCounterUpBar"></span><span id="contractCounterDownBar"></span>
+                </div>
+                <p id="contractCounterSummary" class="small muted"></p>
+                <details><summary class="small">What is counted?</summary>
+                  <p class="small muted">Executed public non-block contracts since this market opened. Each fill counts once on the initiating side; buying UP or selling DOWN contributes to UP flow, and buying DOWN or selling UP contributes to DOWN flow. Resting orders and your own position are not counted separately. The totals reset for the next contract. This is a market reading, not a buy or sell instruction.</p>
+                </details>
+              </div>
+            </section>
+            <div class="account-strip"><div><span class="eyebrow">POSITION</span><strong id="posVal">0</strong></div><div><span class="eyebrow" id="balLabel">PAPER CASH</span><strong id="balVal">--</strong></div><div><span class="eyebrow">REALIZED P&amp;L</span><strong id="pnlVal">--</strong></div></div>
+            <div class="phase" id="phase">STOPPED</div><p class="muted small" id="phaseDesc">Prices are live. No automatic orders.</p>
+            <p id="entrySummary" class="notice small">Entry method: contract price.</p>
+            <p id="priceBuyStatus" class="small muted" role="status"></p>
+            <p id="volumeEntrySummary" class="small muted" role="status">Kalshi UP/DOWN contract-volume confirmation: loading…</p>
+            <p id="entryPolicy" class="small muted" role="status"></p>
+            <p id="entryWindowDashboard" class="small muted" role="status" data-testid="entry-window-dashboard"></p>
+            <button id="editEntryWindow" type="button" class="text-button" data-testid="edit-entry-window">Set betting time window</button>
+            <button id="runBtn" class="button primary full">Start paper bot</button>
+            <button id="pauseBuys" class="button secondary full" data-testid="button-pause-buys" disabled>Pause new buys</button>
+            <button id="openSafety" class="text-button" data-testid="button-open-safety">Review Safety Controls</button>
+            <div class="manual"><button id="buyUp" class="button secondary up">Buy UP</button><button id="buyDown" class="button secondary down">Buy DOWN</button></div>
+            <div class="panel-top" style="margin-top:16px">
+              <label class="rule-toggle"><input id="buySoundEnabled" type="checkbox">Buy sound</label>
+              <button id="testBuySound" type="button" class="text-button">Test sound</button>
+            </div>
+            <p id="buySoundStatus" class="small muted" role="status" aria-live="polite"></p>
+            <p class="micro-note">Confirmed UP/DOWN buys only. This browser only, not part of profiles. Keep the app open and volume on; background or locked-phone audio is not guaranteed.</p>
+            <p class="micro-note">Manual Buy buttons bypass automatic contract-price, signed Now and contract-volume confirmation filters. Cooldown, market limits and fresh-data checks still apply.</p>
+            <p class="micro-note">Pause new buys keeps selected exits running. Stop all automation disables buys AND sells; open positions remain open.</p>
+            <p class="micro-note">Paper fills use quoted prices without simulated fees or slippage.</p>
+          </section>
+        </div>
+        <details id="legacyRulesDisclosure" class="legacy-rules-disclosure panel">
+          <summary>Original buy &amp; sell rules <span class="small muted">Advanced settings, cash-out, volume and protection</span></summary>
+        <section class="rules" aria-label="Editable buy and sell rules">
+          <div class="panel-top"><h2>UP &amp; DOWN legacy rules</h2><span class="tag">OFF IN PRO</span></div>
+          <details style="margin-top:8px;"><summary style="cursor:pointer;font-weight:700;color:#94a3b8;padding:6px 0;">Show / Hide 20 Legacy BTC Rules (Disabled in Upgrade Live Pro)</summary>
+          <p class="muted small">Separate buy and sell selections. Click an <span class="inline-info">i</span> for an explanation. Buy checks are for spread-signal mode; contract-price buys use Settings. Numeric levels remain shared where labeled.</p>
+          <div class="tabs" role="tablist" aria-label="UP and DOWN buy and sell rules"><button id="tabUp" role="tab" aria-selected="true" aria-controls="upRules">UP buy / sell</button><button id="tabDown" role="tab" aria-selected="false" aria-controls="downRules">DOWN buy / sell</button></div>
+          <div id="upRules" role="tabpanel" aria-labelledby="tabUp">
+            <fieldset><legend>UP timed percentage cash-out</legend>
+              <label class="rule-toggle"><input id="upCashoutEnabled" type="checkbox">Enable UP timed cash-out</label>
+              <label class="rule-toggle"><input id="upCashoutBlockEntry" type="checkbox">Block UP buys when timed cash-out conditions are met</label>
+              <p id="upCashoutEntryStatus" class="small muted" role="status">Loading applied UP entry protection…</p>
+              <div class="field-row"><label for="upCashoutPercent">UP button at or above (%)</label><input id="upCashoutPercent" type="number" min="1" max="100" step="0.1" inputmode="decimal"></div>
+              <div class="field-row"><label for="upCashoutSeconds">Within final (seconds)</label><input id="upCashoutSeconds" type="number" min="1" max="900" step="0.1" inputmode="decimal"></div>
+              <label class="rule-toggle"><input id="upCashoutStopReentry" type="checkbox">Block re-entry after cash-out</label>
+              <p class="micro-note">Checked: block both directions for the rest of this market after a completed cash-out. A completed lock is not cleared by later edits or resets.</p>
+              <p class="small muted">Example: UP button ≥95% AND 60 seconds or less left → cash out UP, without waiting for other rules. Uses UP ask (95¢ = 95%), not profit or Now. The sell bid and actual fill can be lower.</p>
+              <p class="micro-note">Requires a running bot, fresh data and an executable sell bid. No extra confirmation wait. Attempts an exit; does not guarantee a fill or prevent a rapid price drop. Apply to save.</p>
+            </fieldset>
+            <fieldset><legend>UP buy rules · spread-signal only</legend>
+              <label class="rule-toggle"><input id="upBuyUseSpread" data-testid="input-up-buy-spread" type="checkbox">Buy UP: use spread rule</label>
+              <label class="rule-toggle"><input id="upBuyUseTarget" data-testid="input-up-buy-target" type="checkbox">Buy UP: use all-vs-target rule</label>
+              <label class="rule-toggle"><input id="upBuyUseNow" data-testid="input-up-buy-now" type="checkbox">Buy UP: use now-vs-target rule</label>
+              <p class="small muted">All checked BUY conditions must stay favorable for the entry time below. All unchecked disables UP spread auto-buying only. These selections never change sell checks or contract-price buying.</p>
+            </fieldset>
+            <fieldset><legend>UP contract-volume entry confirmation</legend>
+              <label class="rule-toggle"><input id="upVolumeEnabled" type="checkbox">Require UP contract-volume confirmation</label>
+              <div class="field-row"><label for="upVolumeLookback">Recent trade window (seconds)</label><input id="upVolumeLookback" type="number" min="5" max="300" step="1" inputmode="numeric"></div>
+              <div class="field-row"><label for="upVolumeMinimum">Minimum total UP + DOWN contracts</label><input id="upVolumeMinimum" type="number" min="1" max="10000000" step="0.01" inputmode="decimal"></div>
+              <div class="field-row"><label for="upVolumePercent">Minimum UP-directed share (%)</label><input id="upVolumePercent" type="number" min="50" max="100" step="0.1" inputmode="decimal"></div>
+              <p id="upVolumeStatus" class="small muted" role="status">Loading applied UP contract-volume rule…</p>
+              <p class="micro-note">Only this Kalshi 15-minute market. Additional buy/re-entry requirement, never a sell rule. Manual buys bypass it unless the standalone low/high mode is ON. OFF by default.</p>
+            </fieldset>
+            <fieldset><legend>UP sell rules · regular exit</legend>
+              <p id="upLegacySellNotice" class="notice small" hidden>Inactive for UP: the saved LOW/HIGH sell monitor replaces these regular checks and their qualification/sell timers. These values stay saved for when the new UP sell mode is off. Independent exits below still apply.</p>
+              <label class="rule-toggle"><input id="upUseSpread" type="checkbox">Sell UP: use spread rule</label>
+              <label class="rule-toggle"><input id="upUseTarget" type="checkbox">Sell UP: use all-vs-target rule</label>
+              <label class="rule-toggle"><input id="upUseNow" type="checkbox">Sell UP: use now-vs-target rule</label>
+              <p class="small muted">All checked SELL conditions must agree for the sell wait. Unchecking sell spread also removes exit qualification, regardless of buy spread. All unchecked disables UP regular selling only; Now-only, trailing and timed cash-out can still sell when enabled.</p>
+            </fieldset>
+            <fieldset><legend>UP contract-volume sell</legend>
+              <label class="rule-toggle"><input id="upSellVolumeEnabled" type="checkbox" disabled>Sell held UP when DOWN flow meets your values</label>
+              <div class="field-row"><label for="upSellVolumeLookback">Recent trade window (seconds)</label><input id="upSellVolumeLookback" type="number" min="5" max="300" step="1" inputmode="numeric" disabled></div>
+              <div class="field-row"><label for="upSellVolumeMinimum">Minimum total UP + DOWN contracts</label><input id="upSellVolumeMinimum" type="number" min="1" max="10000000" step="0.01" inputmode="decimal" disabled></div>
+              <div class="field-row"><label for="upSellVolumePercent">Minimum DOWN-directed share (%)</label><input id="upSellVolumePercent" type="number" min="50" max="100" step="0.1" inputmode="decimal" disabled></div>
+              <p id="upSellVolumeStatus" class="small muted" role="status">Loading applied rule…</p>
+              <p class="micro-note">Optional independent exit. OFF by default. Stop and disarm with no position or settlement before editing, then use Apply UP &amp; DOWN rules.</p>
+            </fieldset>
+            <fieldset><legend>Spread level and optional exit qualification</legend>
+              <label class="rule-toggle"><input id="upRequireQualification" type="checkbox">Require spread qualification before selling</label>
+              <p class="small muted">OFF: no earlier favorable spread is required to sell. The spread sell rule remains active if checked above. ON: first require spread at/above its level for the duration below. This option does not change entry timing or the separate sell wait.</p>
+              <div class="field-row"><label for="upSpread">UP spread level ($)</label><input type="number" step="0.01" id="upSpread" inputmode="decimal"></div><div class="field-row"><label for="upSeconds">Entry / qualification time (seconds)</label><input type="number" step="0.1" min="1" max="120" id="upSeconds" inputmode="decimal"></div></fieldset>
+            <fieldset><legend>UP shared signal levels and sell wait</legend><p class="small muted">For each selected signal: BUY at/above its level; regular SELL below it. The spread level above is also shared. Changing a number can affect both paths, but changing a buy/sell checkbox affects only that path.</p><div class="field-row"><label for="upTarget">Shared all-vs-target level ($)</label><input type="number" step="0.01" id="upTarget" inputmode="decimal"></div><div class="field-row"><label for="upNow">Shared Now-vs-target level ($)</label><input type="number" step="0.01" id="upNow" inputmode="decimal"></div><div class="field-row"><label for="upSellSeconds">Wait before selling (seconds)</label><input type="number" step="0.1" min="0" max="300" id="upSellSeconds" inputmode="decimal"></div><p class="small muted">All checked sell checks must stay true for this long. 0 = no extra wait; any broken check resets the wait.</p></fieldset>
+            <fieldset><legend>Independent now-only exit</legend>
+              <label class="rule-toggle"><input id="upNowOnlyEnabled" type="checkbox">Enable UP now-only exit</label>
+              <label class="input-label" for="upNowOnlyDirection">Sell when Coinbase minus target is</label>
+              <select id="upNowOnlyDirection"><option value="below">Below threshold</option><option value="above">Above threshold</option></select>
+              <div class="field-row"><label for="upNowOnlyThreshold">Now-only threshold ($)</label><input id="upNowOnlyThreshold" type="number" step="0.01" inputmode="decimal"></div>
+              <p class="small muted">Independent OR exit: can sell on this reading alone, without qualification or sell wait. Strict below/above; equality holds. Requires the bot running and fresh data. Off by default.</p>
+            </fieldset>
+            <fieldset class="trail-settings"><legend>Independent UP entry-point protection</legend>
+              <label class="rule-toggle"><input id="upEntryProtectionEnabled" data-testid="input-up-entry-protection" type="checkbox">Enable UP entry-point protection</label>
+              <div class="field-row"><label for="upEntryProtectionBuffer">Allowed drop below entry Now ($)</label><input id="upEntryProtectionBuffer" data-testid="input-up-entry-buffer" type="number" min="0" max="100000" step="0.01" inputmode="decimal"></div>
+              <p class="small muted">0 buffer: buy at Now +40 → sell if Now falls below +40. Buffer 5 → sell below +35. Equality holds. The first filled buy records entry automatically; re-entry records a new point.</p>
+              <p class="micro-note">Independent OR exit, off by default. Protects immediately after buying, even before trailing activation or the first staircase step, and during their opening warm-ups. No extra wait or qualification. Requires fresh data and a running bot. This is Coinbase Now, not contract profit or guaranteed break-even. Apply to save; enabling on an open trade can trigger a sale on the next fresh check.</p>
+            </fieldset>
+            <fieldset class="trail-settings"><legend>Independent UP staircase trailing</legend>
+              <label class="rule-toggle"><input id="upStairEnabled" type="checkbox">Enable UP staircase (required for chart-based percentage steps)</label>
+              <p class="micro-note">Chart-based percentage steps require staircase ON, not trailing ON. The automatic percentage checkbox alone does not enable staircase.</p>
+              <div class="field-row"><label for="upStairStep">Favorable step size ($ of Now)</label><input id="upStairStep" type="number" min="0.01" max="100000" step="0.01" inputmode="decimal"></div>
+              <label class="rule-toggle"><input id="upStairPercentEnabled" type="checkbox">Automatically calculate UP barrier step from chart BUY (requires staircase ON)</label>
+              <div class="field-row"><label for="upStairPercent">Percentage of BUY value (%)</label><input id="upStairPercent" type="number" min="0.01" max="100" step="0.01" inputmode="decimal"></div>
+              <p id="upBarrierBuyPreview" class="micro-note" role="status" data-testid="legacy-barrier-buy-preview-up"></p>
+              <p class="micro-note percent-exit-note">Absolute entry Now × percentage sets each step. Entry +165, 35% → $57.75; reach +222.75 to lock +165, then +280.50 to lock +222.75. No barrier before the first step. Dollar step stays saved.</p>
+              <div class="field-row"><label for="upStairSeconds">Staircase recovery timer (seconds)</label><input id="upStairSeconds" type="number" min="0" max="300" step="0.1" inputmode="decimal"></div>
+              <label class="rule-toggle"><input id="upStairWarmupEnabled" type="checkbox">Enable opening warm-up for UP staircase</label>
+              <div class="field-row"><label for="upStairWarmupSeconds">Staircase warm-up from market open (seconds)</label><input id="upStairWarmupSeconds" type="number" min="1" max="900" step="0.1" inputmode="decimal"></div>
+              <p class="small muted">With a $20 step: buy at Now +40 → reach +60, lock barrier +40 → reach +80, lock +60. Each full favorable step raises the barrier; dips never lower it. At/below the locked barrier starts recovery; strictly above cancels it.</p>
+              <p class="micro-note">Independent OR exit, off by default. No barrier before the first full favorable step. Uses Coinbase Now, not $20 trade profit or guaranteed break-even. Other enabled exits may sell sooner. Barrier retained across pauses, restarts and edits; edits can tighten it but never loosen it for this position. Apply to save.</p>
+            </fieldset>
+            <fieldset class="trail-settings"><legend>Independent UP trailing · dollar or percentage</legend>
+              <label class="rule-toggle"><input id="upTrailEnabled" type="checkbox">Enable UP trailing (required for percentage mode)</label>
+              <p class="micro-note">Percentage mode needs this main trailing switch ON. Check percentage below to replace the dollar pullback; the percentage checkbox alone does not enable trailing.</p>
+              <label class="rule-toggle"><input id="upTrailWarmupEnabled" type="checkbox">Enable opening warm-up for UP trailing</label>
+              <div class="field-row"><label for="upTrailWarmupSeconds">Warm-up from market open (seconds)</label><input id="upTrailWarmupSeconds" type="number" min="1" max="900" step="0.1" inputmode="decimal"></div>
+              <p class="micro-note">Unchecked: no opening delay. Checked: block only UP trailing during the first N seconds of this market, not N seconds after buying. Other exit rules can still sell. Best is tracked during warm-up; the pullback confirmation starts afterward. Apply to save.</p>
+              <div class="field-row"><label for="upTrailActivation">Activate when Now reaches ($)</label><input id="upTrailActivation" type="number" min="0" max="100000" step="0.01" inputmode="decimal"></div>
+              <label class="rule-toggle"><input id="upTrailFromEntryEnabled" type="checkbox">Activate UP trailing relative to entry instead</label>
+              <div class="field-row"><label for="upTrailFromEntryMove">Favorable move from entry ($)</label><input id="upTrailFromEntryMove" type="number" min="0.01" max="100000" step="0.01" inputmode="decimal"></div>
+              <p class="micro-note">Optional alternative to the absolute activation above. Entry +40 and move 10 activates at +50; entry −20 activates at −10. Pullback, recovery and any opening warm-up still apply. This is Now distance, not contract profit. New controls require backend29.</p>
+              <div class="field-row"><label for="upTrailPullback">Drop from peak ($)</label><input id="upTrailPullback" type="number" min="0.01" max="100000" step="0.01" inputmode="decimal"></div>
+              <label class="rule-toggle"><input id="upTrailPercentEnabled" type="checkbox">Use % of entry Now for UP pullback (requires trailing ON)</label>
+              <div class="field-row"><label for="upTrailPercent">Trailing distance (% of entry Now)</label><input id="upTrailPercent" type="number" min="0.01" max="100" step="0.01" inputmode="decimal"></div>
+              <p class="micro-note percent-exit-note">Entry +165, 35% → fixed $57.75 pullback. After activation, best +200 gives level +142.25. This uses Coinbase Now, not contract cost or profit. Activation and timer still apply; dollar pullback stays saved.</p>
+              <div class="field-row"><label for="upTrailSeconds">Recovery timer after breach (seconds)</label><input id="upTrailSeconds" type="number" min="0" max="300" step="0.1" inputmode="decimal"></div>
+              <p class="micro-note">Once trailing is active, Now at/below the UP barrier starts this timer. Recovery strictly above the barrier cancels it; another breach starts a full new timer. If it stays breached, attempt a sell after the wait. 0 disables the grace period, not the exit. Other enabled exits can sell sooner.</p>
+              <p class="small muted">Example: peak +200, drop 30 → sell at/below +170 after this wait. Independent OR exit; does not wait for your other rules. 0s = no extra wait. Requires fresh data and a running bot.</p>
+              <p class="micro-note">Best observed since entry is retained across pauses and edits. Enabling or editing can trigger an exit on the next fresh evaluation. Apply to save.</p>
+            </fieldset>
+          </div>
+          <div id="downRules" role="tabpanel" aria-labelledby="tabDown" hidden>
+            <fieldset><legend>DOWN timed percentage cash-out</legend>
+              <label class="rule-toggle"><input id="downCashoutEnabled" type="checkbox">Enable DOWN timed cash-out</label>
+              <label class="rule-toggle"><input id="downCashoutBlockEntry" type="checkbox">Block DOWN buys when timed cash-out conditions are met</label>
+              <p id="downCashoutEntryStatus" class="small muted" role="status">Loading applied DOWN entry protection…</p>
+              <div class="field-row"><label for="downCashoutPercent">DOWN button at or above (%)</label><input id="downCashoutPercent" type="number" min="1" max="100" step="0.1" inputmode="decimal"></div>
+              <div class="field-row"><label for="downCashoutSeconds">Within final (seconds)</label><input id="downCashoutSeconds" type="number" min="1" max="900" step="0.1" inputmode="decimal"></div>
+              <label class="rule-toggle"><input id="downCashoutStopReentry" type="checkbox">Block re-entry after cash-out</label>
+              <p class="micro-note">Checked: block both directions for the rest of this market after a completed cash-out. A completed lock is not cleared by later edits or resets.</p>
+              <p class="small muted">Example: DOWN button ≥95% AND 60 seconds or less left → cash out DOWN, without waiting for other rules. Uses DOWN ask (95¢ = 95%), not profit or Now. The sell bid and actual fill can be lower.</p>
+              <p class="micro-note">Requires a running bot, fresh data and an executable sell bid. No extra confirmation wait. Attempts an exit; does not guarantee a fill or prevent a rapid price drop. Apply to save.</p>
+            </fieldset>
+            <fieldset><legend>DOWN buy rules · spread-signal only</legend>
+              <label class="rule-toggle"><input id="downBuyUseSpread" data-testid="input-down-buy-spread" type="checkbox">Buy DOWN: use spread rule</label>
+              <label class="rule-toggle"><input id="downBuyUseTarget" data-testid="input-down-buy-target" type="checkbox">Buy DOWN: use all-vs-target rule</label>
+              <label class="rule-toggle"><input id="downBuyUseNow" data-testid="input-down-buy-now" type="checkbox">Buy DOWN: use now-vs-target rule</label>
+              <p class="small muted">All checked BUY conditions must stay favorable for the entry time below. All unchecked disables DOWN spread auto-buying only. These selections never change sell checks or contract-price buying.</p>
+            </fieldset>
+            <fieldset><legend>DOWN contract-volume entry confirmation</legend>
+              <label class="rule-toggle"><input id="downVolumeEnabled" type="checkbox">Require DOWN contract-volume confirmation</label>
+              <div class="field-row"><label for="downVolumeLookback">Recent trade window (seconds)</label><input id="downVolumeLookback" type="number" min="5" max="300" step="1" inputmode="numeric"></div>
+              <div class="field-row"><label for="downVolumeMinimum">Minimum total UP + DOWN contracts</label><input id="downVolumeMinimum" type="number" min="1" max="10000000" step="0.01" inputmode="decimal"></div>
+              <div class="field-row"><label for="downVolumePercent">Minimum DOWN-directed share (%)</label><input id="downVolumePercent" type="number" min="50" max="100" step="0.1" inputmode="decimal"></div>
+              <p id="downVolumeStatus" class="small muted" role="status">Loading applied DOWN contract-volume rule…</p>
+              <p class="micro-note">Only this Kalshi 15-minute market. Additional buy/re-entry requirement, never a sell rule. Manual buys bypass it unless the standalone low/high mode is ON. OFF by default.</p>
+            </fieldset>
+            <fieldset><legend>DOWN sell rules · regular exit</legend>
+              <p id="downLegacySellNotice" class="notice small" hidden>Inactive for DOWN: the saved LOW/HIGH sell monitor replaces these regular checks and their qualification/sell timers. These values stay saved for when the new DOWN sell mode is off. Independent exits below still apply.</p>
+              <label class="rule-toggle"><input id="downUseSpread" type="checkbox">Sell DOWN: use spread rule</label>
+              <label class="rule-toggle"><input id="downUseTarget" type="checkbox">Sell DOWN: use all-vs-target rule</label>
+              <label class="rule-toggle"><input id="downUseNow" type="checkbox">Sell DOWN: use now-vs-target rule</label>
+              <p class="small muted">All checked SELL conditions must agree for the sell wait. Unchecking sell spread also removes exit qualification, regardless of buy spread. All unchecked disables DOWN regular selling only; Now-only, trailing and timed cash-out can still sell when enabled.</p>
+            </fieldset>
+            <fieldset><legend>DOWN contract-volume sell</legend>
+              <label class="rule-toggle"><input id="downSellVolumeEnabled" type="checkbox" disabled>Sell held DOWN when UP flow meets your values</label>
+              <div class="field-row"><label for="downSellVolumeLookback">Recent trade window (seconds)</label><input id="downSellVolumeLookback" type="number" min="5" max="300" step="1" inputmode="numeric" disabled></div>
+              <div class="field-row"><label for="downSellVolumeMinimum">Minimum total UP + DOWN contracts</label><input id="downSellVolumeMinimum" type="number" min="1" max="10000000" step="0.01" inputmode="decimal" disabled></div>
+              <div class="field-row"><label for="downSellVolumePercent">Minimum UP-directed share (%)</label><input id="downSellVolumePercent" type="number" min="50" max="100" step="0.1" inputmode="decimal" disabled></div>
+              <p id="downSellVolumeStatus" class="small muted" role="status">Loading applied rule…</p>
+              <p class="micro-note">Optional independent exit. OFF by default. Stop and disarm with no position or settlement before editing, then use Apply UP &amp; DOWN rules.</p>
+            </fieldset>
+            <fieldset><legend>Spread level and optional exit qualification</legend>
+              <label class="rule-toggle"><input id="downRequireQualification" type="checkbox">Require spread qualification before selling</label>
+              <p class="small muted">OFF: no earlier favorable spread is required to sell. The spread sell rule remains active if checked above. ON: first require spread at/below its level for the duration below. This option does not change entry timing or the separate sell wait.</p>
+              <div class="field-row"><label for="downSpread">DOWN spread level ($)</label><input type="number" step="0.01" id="downSpread" inputmode="decimal"></div><div class="field-row"><label for="downSeconds">Entry / qualification time (seconds)</label><input type="number" step="0.1" min="1" max="120" id="downSeconds" inputmode="decimal"></div></fieldset>
+            <fieldset><legend>DOWN signal levels and sell wait</legend><p class="small muted">Selected BUY signals use spread/all-vs-target at/below their shared levels and Now at/below the buy/hold level. Selected regular SELL signals use spread/all-vs-target above those levels and Now above its separate sell level. Checkbox selections are independent; shared numbers still affect both paths.</p><div class="field-row"><label for="downTarget">Shared all-vs-target level ($)</label><input type="number" step="0.01" id="downTarget" inputmode="decimal"></div><div class="field-row"><label for="downHold">Buy / hold Now at or below ($)</label><input type="number" step="0.01" id="downHold" inputmode="decimal"></div><div class="field-row"><label for="downSell">Sell Now above ($)</label><input type="number" step="0.01" id="downSell" inputmode="decimal"></div><p class="small muted">Inside the hold/sell gap: keep holding through the regular Now check.</p><div class="field-row"><label for="downSellSeconds">Wait before selling (seconds)</label><input type="number" step="0.1" min="0" max="300" id="downSellSeconds" inputmode="decimal"></div><p class="small muted">All checked sell checks must stay true for this long. 0 = no extra wait; any broken check resets the wait.</p></fieldset>
+            <fieldset><legend>Independent now-only exit</legend>
+              <label class="rule-toggle"><input id="downNowOnlyEnabled" type="checkbox">Enable DOWN now-only exit</label>
+              <label class="input-label" for="downNowOnlyDirection">Sell when Coinbase minus target is</label>
+              <select id="downNowOnlyDirection"><option value="below">Below threshold</option><option value="above">Above threshold</option></select>
+              <div class="field-row"><label for="downNowOnlyThreshold">Now-only threshold ($)</label><input id="downNowOnlyThreshold" type="number" step="0.01" inputmode="decimal"></div>
+              <p class="small muted">Independent OR exit: can sell on this reading alone, without qualification or sell wait. Strict below/above; equality holds. Requires the bot running and fresh data. Off by default.</p>
+            </fieldset>
+            <fieldset class="trail-settings"><legend>Independent DOWN entry-point protection</legend>
+              <label class="rule-toggle"><input id="downEntryProtectionEnabled" data-testid="input-down-entry-protection" type="checkbox">Enable DOWN entry-point protection</label>
+              <div class="field-row"><label for="downEntryProtectionBuffer">Allowed rise above entry Now ($)</label><input id="downEntryProtectionBuffer" data-testid="input-down-entry-buffer" type="number" min="0" max="100000" step="0.01" inputmode="decimal"></div>
+              <p class="small muted">0 buffer: buy at Now −40 → sell if Now rises above −40. Buffer 5 → sell above −35. Equality holds. DOWN is hurt by rising Now, not by a further drop. The first filled buy records entry automatically; re-entry records a new point.</p>
+              <p class="micro-note">Independent OR exit, off by default. Protects immediately after buying, even before trailing activation or the first staircase step, and during their opening warm-ups. No extra wait or qualification. Requires fresh data and a running bot. This is Coinbase Now, not contract profit or guaranteed break-even. Apply to save; enabling on an open trade can trigger a sale on the next fresh check.</p>
+            </fieldset>
+            <fieldset class="trail-settings"><legend>Independent DOWN staircase trailing</legend>
+              <label class="rule-toggle"><input id="downStairEnabled" type="checkbox">Enable DOWN staircase (required for chart-based percentage steps)</label>
+              <p class="micro-note">Chart-based percentage steps require staircase ON, not trailing ON. The automatic percentage checkbox alone does not enable staircase.</p>
+              <div class="field-row"><label for="downStairStep">Favorable step size ($ of Now)</label><input id="downStairStep" type="number" min="0.01" max="100000" step="0.01" inputmode="decimal"></div>
+              <label class="rule-toggle"><input id="downStairPercentEnabled" type="checkbox">Automatically calculate DOWN barrier step from chart BUY (requires staircase ON)</label>
+              <div class="field-row"><label for="downStairPercent">Percentage of BUY value (%)</label><input id="downStairPercent" type="number" min="0.01" max="100" step="0.01" inputmode="decimal"></div>
+              <p id="downBarrierBuyPreview" class="micro-note" role="status" data-testid="legacy-barrier-buy-preview-down"></p>
+              <p class="micro-note percent-exit-note">Absolute entry Now × percentage sets each step. Entry −165, 35% → $57.75; reach −222.75 to lock −165, then −280.50 to lock −222.75. No barrier before the first step. Dollar step stays saved.</p>
+              <div class="field-row"><label for="downStairSeconds">Staircase recovery timer (seconds)</label><input id="downStairSeconds" type="number" min="0" max="300" step="0.1" inputmode="decimal"></div>
+              <label class="rule-toggle"><input id="downStairWarmupEnabled" type="checkbox">Enable opening warm-up for DOWN staircase</label>
+              <div class="field-row"><label for="downStairWarmupSeconds">Staircase warm-up from market open (seconds)</label><input id="downStairWarmupSeconds" type="number" min="1" max="900" step="0.1" inputmode="decimal"></div>
+              <p class="small muted">With a $20 step: buy at Now −40 → reach −60, lock barrier −40 → reach −80, lock −60. Each full favorable step lowers the barrier; rebounds never raise it. At/above the locked barrier starts recovery; strictly below cancels it.</p>
+              <p class="micro-note">Independent OR exit, off by default. No barrier before the first full favorable step. Uses Coinbase Now, not $20 trade profit or guaranteed break-even. Other enabled exits may sell sooner. Barrier retained across pauses, restarts and edits; edits can tighten it but never loosen it for this position. Apply to save.</p>
+            </fieldset>
+            <fieldset class="trail-settings"><legend>Independent DOWN trailing · dollar or percentage</legend>
+              <label class="rule-toggle"><input id="downTrailEnabled" type="checkbox">Enable DOWN trailing (required for percentage mode)</label>
+              <p class="micro-note">Percentage mode needs this main trailing switch ON. Check percentage below to replace the dollar pullback; the percentage checkbox alone does not enable trailing.</p>
+              <label class="rule-toggle"><input id="downTrailWarmupEnabled" type="checkbox">Enable opening warm-up for DOWN trailing</label>
+              <div class="field-row"><label for="downTrailWarmupSeconds">Warm-up from market open (seconds)</label><input id="downTrailWarmupSeconds" type="number" min="1" max="900" step="0.1" inputmode="decimal"></div>
+              <p class="micro-note">Unchecked: no opening delay. Checked: block only DOWN trailing during the first N seconds of this market, not N seconds after buying. Other exit rules can still sell. Best is tracked during warm-up; the rebound confirmation starts afterward. Apply to save.</p>
+              <div class="field-row"><label for="downTrailActivation">Activate when Now reaches ($)</label><input id="downTrailActivation" type="text" inputmode="text" maxlength="32" autocomplete="off" spellcheck="false" aria-describedby="downTrailInputHint"></div>
+              <p id="downTrailInputHint" class="micro-note">Signed Now: -40 means $40 below target. <button id="downTrailUseMinus" type="button" class="text-button" aria-controls="downTrailActivation">Use minus sign</button> changes this draft only. Apply the rules to save.</p>
+              <label class="rule-toggle"><input id="downTrailFromEntryEnabled" type="checkbox">Activate DOWN trailing relative to entry instead</label>
+              <div class="field-row"><label for="downTrailFromEntryMove">Favorable move from entry ($)</label><input id="downTrailFromEntryMove" type="number" min="0.01" max="100000" step="0.01" inputmode="decimal"></div>
+              <p class="micro-note">Optional alternative to the absolute activation above. Entry −27.24 and move 10 activates at −37.24. With a $10 rebound, a best Now of −41.83 gives a barrier of −31.83. Recovery and any opening warm-up still apply. This is Now distance, not contract profit. New controls require backend29.</p>
+              <div class="field-row"><label for="downTrailPullback">Rise from trough ($)</label><input id="downTrailPullback" type="number" min="0.01" max="100000" step="0.01" inputmode="decimal"></div>
+              <label class="rule-toggle"><input id="downTrailPercentEnabled" type="checkbox">Use % of entry Now for DOWN pullback (requires trailing ON)</label>
+              <div class="field-row"><label for="downTrailPercent">Trailing distance (% of entry Now)</label><input id="downTrailPercent" type="number" min="0.01" max="100" step="0.01" inputmode="decimal"></div>
+              <p class="micro-note percent-exit-note">Entry −165, 35% → fixed $57.75 rebound. After activation, best −200 gives level −142.25. This uses Coinbase Now, not contract cost or profit. Activation and timer still apply; dollar pullback stays saved.</p>
+              <div class="field-row"><label for="downTrailSeconds">Recovery timer after breach (seconds)</label><input id="downTrailSeconds" type="number" min="0" max="300" step="0.1" inputmode="decimal"></div>
+              <p class="micro-note">Once trailing is active, Now at/above the DOWN barrier starts this timer. Recovery strictly below the barrier cancels it; another breach starts a full new timer. If it stays breached, attempt a sell after the wait. 0 disables the grace period, not the exit. Other enabled exits can sell sooner.</p>
+              <p class="small muted">Example: trough −200, rise 30 → sell at/above −170 after this wait. Independent OR exit; does not wait for your other rules. 0s = no extra wait. Requires fresh data and a running bot.</p>
+              <p class="micro-note">Best observed since entry is retained across pauses and edits. Enabling or editing can trigger an exit on the next fresh evaluation. Apply to save.</p>
+            </fieldset>
+          </div>
+          <div id="rulesFeedback" class="feedback" role="status">Rules apply to this copy only.</div>
+          <button id="applyRules" class="button primary full">Apply UP &amp; DOWN rules</button>
+          <div class="rules-tools"><button id="resetRules" class="text-button">Load defaults</button><button id="exportRules" class="text-button">Export</button><button id="importRules" class="text-button">Import</button><input id="rulesFile" type="file" accept=".json,application/json" hidden aria-label="Import rule file"></div>
+          <details class="explanation"><summary>How this strategy behaves</summary>
+            <p>Buy and sell selections are separate for each direction. Spread entry uses only BUY checkboxes; regular exits use only SELL checkboxes, with all checked sell rules together. The separate “Require spread qualification before selling” option is OFF by default. If that option and the SELL spread rule are both ON, qualification starts after buying and latches only after the favorable spread persists for the full timer, regardless of the BUY spread selection. Checked sell conditions must then stay true for the separate sell wait. No checked SELL rules means regular exits are off, not independent exits.</p>
+            <p>The independent now-only exit is separate: if enabled, it can sell on a strict below/above threshold alone, with no qualification or sell wait. Fresh data and a running bot are still required. Missing or stale data resets timers and pauses automatic orders. This is not a guaranteed stop-loss. Actual orders follow the next fresh evaluation.</p>
+            <p>Contract-price automatic buys require both the side's ask above its own cents trigger AND its separate signed Now buy threshold. Now is Coinbase minus target in USD: UP at/above its positive threshold, DOWN at/below its negative threshold. These buy-only settings never change exits. Spread-signal entry instead uses only the BUY checkboxes and entry duration in the UP/DOWN rule tabs; the separate contract-price Now filters do not apply in that mode. Numeric spread signal levels remain shared with regular exits where labeled. Older saved/imported selections are copied to both groups to preserve behavior.</p>
+            <p>One entry per market by default. Optional re-entry after a completed sell uses your cooldown and maximum total entries per market, shared across UP and DOWN. The selected entry signal must qualify again after cooldown. No new entries in the final five seconds. Only this copy’s recorded inventory is managed. Manual Buy buttons bypass automatic entry signals, but not cooldown, trade limits or freshness checks.</p>
+          </details>
+        </section>
+        </details>
+      </div>
+      <section class="panel" id="lineTrailSection" aria-labelledby="lineTrailTitle">
+        <div class="panel-top"><h2 id="lineTrailTitle">Trailing-line sell</h2><span class="tag">OPTIONAL</span></div>
+        <p class="small muted">Separate from your existing trails. UP follows below price; DOWN follows above. The same threshold appears on both charts.</p>
+        <p id="lineTrailCompatibility" class="notice small">Not active until an approved backend55 restart. New controls are locked; current settings are unchanged.</p>
+        <p id="lineTrailStatus" class="small" role="status">UP OFF · DOWN OFF.</p>
+        <div id="lineTrailFields" class="safety-groups"></div>
+        <p class="micro-note">Distance is in dollars of the selected coin’s price, not contract cents or profit dollars. Uses Coinbase minus the current target, matching the Now chart, not the Kalshi index. The line never loosens on a pullback. Set confirmation to 0 for immediate touch. Recovery or a gap resets confirmation. The optional profit gate estimates the whole trade, including partial sales and applicable fees/slippage. Unchecking it permits a loss-making exit. Stop disables automatic sells as well as buys. A touch is not a guaranteed fill or profit.</p>
+        <button id="applyLineTrail" class="button primary full" disabled>Apply trailing-line settings</button>
+        <button id="reloadLineTrail" class="text-button">Reload applied trailing-line settings</button>
+        <p id="lineTrailFeedback" class="feedback" role="status"></p>
+      </section>
+      <section class="panel" id="candleReversalSection" aria-labelledby="candleExitTitle">
+        <div class="panel-top"><h2 id="candleExitTitle">Candle reversal exit</h2><span class="tag">OPTIONAL</span></div>
+        <p class="small muted">Independent UP and DOWN exits, both OFF by default. Entries and existing trails stay unchanged; another enabled exit can sell first.</p>
+        <p id="candleExitCompatibility" class="notice small">Not active until an approved backend54 restart. New controls are locked; current settings are unchanged.</p>
+        <p id="candleExitStatus" class="small" role="status">UP OFF · DOWN OFF.</p>
+        <div id="candleExitFields" class="safety-groups"></div>
+        <button id="applyCandleExit" class="button primary full" disabled>Apply candle exit settings</button>
+        <button id="reloadCandleExit" class="text-button">Reload applied candle settings</button>
+        <p id="candleExitFeedback" class="feedback" role="status"></p>
+        <p class="micro-note">A profit-only gate can refuse a sale after profit disappears. This does not replace loss protection. Stop disables all automatic buys and sells, retaining positions. No fill or profit guarantee.</p>
+      </section>
+      <section class="panel" id="volatilityObservations" aria-label="Volatility observation options">
+        <p id="observationCompatibility" class="notice small">Waiting for backend compatibility.</p>
+        <fieldset id="observationFields" class="observation-fields" disabled aria-label="Observation switches">
+          <div class="observation-row">
+            <label for="observeChop">Now chop score</label><input id="observeChop" type="checkbox">
+            <p class="small muted">Counts meaningful crossings of the Kalshi target (Now = 0) and compares net movement with total movement over two minutes. No Coinbase substitute.</p>
+            <p id="observeChopReading" class="small observation-reading">Off</p>
+          </div>
+          <div class="observation-row">
+            <label for="observeAtr">Quiet-to-active ATR alert</label><input id="observeAtr" type="checkbox">
+            <p class="small muted">Compares closed one-minute Coinbase ATR with its recent baseline. Rising volatility does not tell you UP or DOWN.</p>
+            <p id="observeAtrReading" class="small observation-reading">Off</p>
+          </div>
+          <div class="observation-row">
+            <label for="observeTimeLeft">Time left in market</label><input id="observeTimeLeft" type="checkbox">
+            <p class="small muted">Shows the current Kalshi market countdown and records time remaining with entry observations and ATR alerts.</p>
+            <p id="observeTimeLeftReading" class="small observation-reading">Off</p>
+          </div>
+        </fieldset>
+        <div class="observation-actions">
+          <button id="applyObservations" class="button primary" type="button" disabled>Apply observation options</button>
+          <button id="reloadObservations" class="text-button" type="button" disabled>Reload applied options</button>
+        </div>
+        <p id="observationsFeedback" class="feedback" role="status"></p>
+      </section>
+      <section class="panel" id="chopBuyFilter" aria-labelledby="chopBuyTitle">
+        <div class="panel-top"><h2 id="chopBuyTitle">Skip choppy buys</h2><span class="tag">OPTIONAL BUY FILTER</span></div>
+        <p class="small muted">Filters otherwise-qualified automatic buys on enabled sides. Unavailable readings, manual buys and all sells follow your existing rules.</p>
+        <p id="chopBuyCompatibility" class="notice small">Waiting for backend compatibility.</p>
+        <fieldset id="chopBuyFields" class="observation-fields" disabled aria-label="Skip choppy buys switches">
+          <div class="observation-row">
+            <label for="skipChopUp">Skip choppy UP buys</label><input id="skipChopUp" type="checkbox">
+            <p id="skipChopUpReading" class="small observation-reading">Off</p>
+          </div>
+          <div class="observation-row">
+            <label for="skipChopDown">Skip choppy DOWN buys</label><input id="skipChopDown" type="checkbox">
+            <p id="skipChopDownReading" class="small observation-reading">Off</p>
+          </div>
+          <div class="observation-row">
+            <label for="skipChopTwoCrossings">Also require at least 2 target crossings</label><input id="skipChopTwoCrossings" type="checkbox" disabled aria-describedby="skipChopCrossingNote">
+            <p id="skipChopCrossingNote" class="small observation-reading">The crossing requirement needs an approved backend restart.</p>
+          </div>
+        </fieldset>
+        <div class="observation-actions">
+          <button id="applyChopBuy" class="button primary" type="button" disabled>Apply buy filter</button>
+          <button id="reloadChopBuy" class="text-button" type="button" disabled>Reload applied filter</button>
+        </div>
+        <p id="chopBuyFeedback" class="feedback" role="status"></p>
+      </section>
+      </details>
+      <section class="panel safety" id="safetySection" aria-labelledby="safetyHelpAnchor" data-testid="section-safety">
+        <div class="panel-top"><h2><span id="safetyHelpAnchor">Safety Controls</span></h2><span class="tag" id="safetyAppliedState" data-testid="status-safety-applied">LOADING</span></div>
+        <p class="small muted safety-intro">Shared by UP and DOWN. Independent loss exits; separate entry filters. Each switch is optional. Use an i button for the full explanation.</p>
+        <p id="safetyRuntime" class="notice small" role="status" data-testid="status-safety-runtime">Waiting for backend status.</p>
+        <p id="profitProtectionCompatibility" class="notice small" role="status" data-testid="status-profit-compatibility">New profit trailing and Now-only entry guard are NOT ACTIVE until an approved backend44 restart. Only the new controls are locked. Saved settings and existing safety controls remain available.</p>
+        <p id="safetyProtectionWarning" class="notice small" role="status" data-testid="status-protection-warning"></p>
+        <div class="safety-monitor" aria-label="Applied safety status">
+          <p id="safetyProfitStatus" class="small" role="status" data-testid="status-contract-profit"></p>
+          <strong id="safetyLossStatus" data-testid="status-contract-loss">Contract-loss exits OFF.</strong>
+          <p id="safetyLossDetail" class="small muted"></p>
+          <p id="safetyEntryStatus" class="small" role="status" data-testid="status-safety-entry"></p>
+          <p id="safetyTotals" class="small muted" data-testid="status-safety-totals"></p>
+          <p id="safetyMarkNote" class="micro-note"></p>
+          <details class="safety-live-details"><summary data-testid="summary-safety-live">Live UP / DOWN entry checks</summary><ul id="safetyChecks"></ul></details>
+        </div>
+        <section aria-labelledby="followingTitle" data-testid="section-following-choices">
+          <h3 id="followingTitle">Optional following trails</h3>
+          <p class="small muted">Choose Current, Staged or Volatility separately for UP and DOWN. Your existing enable switches and values below stay unchanged. Selecting a choice does not enable it.</p>
+          <p id="followingCompatibility" class="notice small">Staged and Volatility require an approved backend52 restart. New choices are locked until activation.</p>
+          <p class="micro-note">Change trail choices only while stopped, disarmed and flat. Volatility uses closed Coinbase candles, not a dollar-profit floor. Missing entry ATR leaves that trail unavailable for the trade; other protections remain. Experimental settings, no guaranteed profit or loss limit.</p>
+          <div id="followingChoices" class="safety-groups"></div>
+          <p id="followingStatus" class="small muted" role="status" data-testid="status-following-choices"></p>
+        </section>
+        <div id="safetyGroups" class="safety-groups"></div>
+        <p id="safetySaveState" class="small muted" role="status" data-testid="status-safety-save">Changes are drafts until applied.</p>
+        <p id="safetyFeedback" class="feedback" role="status" data-testid="feedback-safety"></p>
+        <button id="applySafety" class="button primary full" data-testid="button-apply-safety">Apply Safety Controls</button>
+        <div class="rules-tools"><button id="revertSafety" class="text-button" data-testid="button-revert-safety">Revert drafts</button><button id="exportSafety" class="text-button" data-testid="button-export-safety">Export safety</button><button id="importSafety" class="text-button" data-testid="button-import-safety">Import safety</button></div>
+        <p class="micro-note">Backend-managed protection, not exchange-resting stop orders. No guaranteed fill, maximum realized loss or profit. All automation stops after a backend restart.</p>
+      </section>
+      <section class="panel results" aria-label="Trading results">
+        <div class="panel-top"><h2>Results <span class="muted small" id="resMode">· PAPER</span></h2><button class="text-button" id="clearResults">Reset results</button></div>
+        <div class="results-grid"><div><span class="eyebrow">NET P&amp;L</span><strong id="resNet">$0.00</strong></div><div><span class="eyebrow">WIN RATE</span><strong id="resRate">--</strong></div><div><span class="eyebrow">WINS</span><strong id="resWins">0</strong></div><div><span class="eyebrow">LOSSES</span><strong id="resLosses">0</strong></div></div>
+        <p id="resSub" class="muted small">No closed trades in this copy.</p><ol id="resList" class="result-list"></ol>
+      </section>
+      <section class="panel activity" aria-label="Activity log"><div class="panel-top"><h2>Activity</h2><button class="text-button" id="clearLog">Clear log</button></div><ol id="log"></ol></section>
+    </main>
+    <footer><span id="lastUpdate">Connecting to independent server…</span><p>Test in Paper first. No strategy guarantees a profit. Not affiliated with Kalshi or aggr.trade.</p><p>Automation runs on this workspace server, not your phone. Closing the app does not stop it. The server and market connections must stay available.</p></footer>
+  </div>
+  <dialog id="sessionDialog" aria-labelledby="sessionTitle">
+    <div class="dialog-head"><h2 id="sessionTitle">Your trading session</h2><button id="closeSession" class="text-button" data-testid="button-close-session">Done</button></div>
+    <div class="dialog-body">
+      <p id="sessionDetail" class="small muted"></p>
+      <p class="notice">Reconnecting changes this view only. It does not start or stop a bot, close positions, load a profile or change trading settings. Do not start a second Live bot if your older session may still be trading.</p>
+      <p id="sessionPending" class="notice" hidden>This feature requires backend30 activation. Existing trading remains unchanged.</p>
+      <fieldset><legend>Keep access to this session</legend>
+        <p class="small muted">Save a private recovery code somewhere safe. Browser storage is unavailable in this embedded app. If the hosting service changes your visitor identity, use the code to reconnect. A code grants full bot control; never share it or put it in an app link.</p>
+        <button id="createSessionCode" class="button secondary full" data-testid="button-create-session-code" disabled>Create private recovery code</button>
+        <label for="sessionCodeOutput" class="input-label">New recovery code (keep private)</label>
+        <textarea id="sessionCodeOutput" rows="3" readonly autocomplete="off" spellcheck="false" data-testid="text-session-code"></textarea>
+        <p class="micro-note">Only the eight most recently created codes for a session remain valid. This does not export a Kalshi API key.</p>
+      </fieldset>
+      <fieldset><legend>Reconnect with a saved code</legend>
+        <label for="sessionCodeInput" class="input-label">Private recovery code</label>
+        <input id="sessionCodeInput" type="password" autocomplete="off" maxlength="80" data-testid="input-session-code">
+        <button id="connectSessionCode" class="button secondary full" data-testid="button-connect-session-code" disabled>Reconnect this view</button>
+      </fieldset>
+      <details><summary>No code? Prove your Kalshi connection</summary>
+        <p class="small muted">Use the key ID and private key originally saved with your older session. They are checked against that saved connection, not copied into this view or saved again. Only matching sessions are shown. Paper sessions without a saved Kalshi key require their recovery code.</p>
+        <label class="input-label" for="recoverEnv">Original key environment</label>
+        <select id="recoverEnv" data-testid="select-recovery-environment"><option value="live">Live</option><option value="demo">Demo</option></select>
+        <label class="input-label" for="recoverKeyId">Original Kalshi key ID</label>
+        <input id="recoverKeyId" type="password" autocomplete="off" maxlength="128" data-testid="input-recovery-key-id">
+        <label class="input-label" for="recoverPrivateKey">Original private key</label>
+        <textarea id="recoverPrivateKey" rows="4" autocomplete="off" spellcheck="false" data-testid="input-recovery-private-key"></textarea>
+        <button id="findSessions" class="button secondary full" data-testid="button-find-sessions" disabled>Find my matching sessions</button>
+        <label class="input-label" for="recoveredSessions">Matching sessions</label>
+        <select id="recoveredSessions" disabled data-testid="select-recovered-session"><option value="">Verify your key first</option></select>
+        <button id="connectRecovered" class="button secondary full" data-testid="button-connect-recovered" disabled>Reconnect selected session</button>
+      </details>
+      <p id="sessionFeedback" class="feedback" role="status"></p>
+    </div>
+  </dialog>
+  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
+    <div class="dialog-head"><h2 id="settingsTitle">Trading settings</h2><button class="text-button" id="closeSettings">Done</button></div>
+    <div class="dialog-body">
+      <p class="muted small">This copy has its own settings and account connection.</p>
+      <p class="notice">Avoid running two bots on the same Kalshi account and market. Separate workspaces do not create separate exchange accounts or balances.</p>
+      <fieldset class="profile-box"><legend>Saved settings profiles</legend>
+        <p id="profileScope" class="small muted" role="status">Checking profile storage…</p>
+        <p id="activeProfileLabel" class="small muted">Applied: custom settings</p>
+        <button id="applyPaperTrial" class="button secondary full" disabled>Apply Paper trailing trial</button>
+        <p class="micro-note">Applies the experimental trailing settings now, keeping your saved buy prices, warm-up and other exits. Does not start the bot.</p>
+        <label class="input-label" for="settingsProfile">Choose a settings profile</label>
+        <select id="settingsProfile" disabled></select>
+        <button id="toggleProfileChoices" class="text-button" aria-expanded="true" aria-controls="profileChoices" disabled>Saved profile list</button>
+        <p id="profileBrowseHint" class="micro-note">Tap a name below to preview it. Scroll inside the list to see every profile. Selecting never loads or changes settings.</p>
+        <div id="profileChoices" class="profile-choices" role="group" aria-label="Saved profiles to preview" aria-describedby="profileBrowseHint"></div>
+        <p id="profileSummary" class="small muted"></p>
+        <details class="profile-details"><summary>View saved setup</summary>
+          <p id="profileDescription" class="small muted"></p>
+          <dl id="profilePreview" class="profile-preview"></dl>
+        </details>
+        <div class="profile-actions">
+          <button id="loadProfile" class="button secondary" disabled>Load selected profile</button>
+          <button id="restoreProfile" class="button secondary" disabled>Restore previous settings</button>
+        </div>
+        <p id="profileLoadHint" class="small muted">Stop and close positions before loading. Loading never starts trading.</p>
+        <button id="disarmForProfiles" class="button secondary full" hidden>Disarm trading to switch profiles</button>
+        <label class="input-label" for="profileName">New profile name</label>
+        <input id="profileName" type="text" maxlength="40" placeholder="e.g. Opening warm-up test" autocomplete="off">
+        <button id="saveProfile" class="button secondary full" disabled>Save applied settings as new profile</button>
+        <div class="profile-actions">
+          <button id="updateProfile" class="text-button" disabled>Replace selected profile</button>
+          <button id="deleteProfile" class="text-button" disabled>Delete shared profile</button>
+        </div>
+        <p class="micro-note">Up to 40 named setups shared across this app. Anyone given app access can view them. Includes UP and DOWN rules, Safety Controls, buy settings, sizing and re-entry. Apply all drafts before saving. Loading is explicit: another session's active rules, keys, mode, balances, history and trade counts are never copied.</p>
+        <p id="profileFeedback" class="feedback" role="status"></p>
+      </fieldset>
+      <fieldset><legend>Trading mode</legend><div class="seg" id="modeSeg"><button data-v="paper" aria-pressed="true">Paper</button><button data-v="demo" aria-pressed="false">Demo</button><button data-v="live" aria-pressed="false">Live</button></div><p id="modeHint" class="small muted"></p></fieldset>
+      <fieldset><legend>Automatic buying · UP &amp; DOWN</legend>
+        <div class="field-row"><label for="inMaxBuyCents">Max contract buy ceiling (¢ · prevents 90¢+ risk/reward traps)</label><input id="inMaxBuyCents" type="number" min="1" max="99" step="1" inputmode="numeric"></div>
+        <label class="rule-toggle"><input id="inMakerEntry" type="checkbox">Maker / Post-Only entry bid (Live/Demo · 0% entry fee · rests up to 3s at best bid)</label>
+        <label class="input-label" for="inEntryMethod">Buy signal for both directions</label>
+        <select id="inEntryMethod"><option value="price">Contract-price trigger · UP &amp; DOWN</option><option value="spread">Spread + target signal · UP &amp; DOWN</option></select>
+        <p id="entryMethodHelp" class="small muted"></p>
+        <p id="priceEntryHelp" class="small muted">Each direction has TWO requirements: its contract buy price in cents AND its signed Now filter in dollars. Changing a Now filter does not change the cents price. Both must pass; sell rules are unchanged. Only one position at a time. If both full buy signals qualify together, UP has priority.</p>
+        <p id="spreadEntryHelp" class="notice small" hidden>Each direction has its own spread buy rules, shown below from your saved settings. All checked conditions must stay true for that direction's entry time. If both directions qualify together, the bot waits. No contract-price threshold in this mode. Sell waits apply only to exits.</p>
+        <div class="buy-previews" aria-label="UP and DOWN automatic buy previews">
+          <section class="buy-preview"><h3 class="up">Buy UP / YES</h3>
+            <div class="field-row" id="upBuyCentsField"><label for="inUpBuyCents">UP buy price trigger (¢)</label><input id="inUpBuyCents" type="number" min="1" max="99" step="0.01" inputmode="decimal"></div>
+            <div class="field-row" id="upBuyNowField"><label for="inUpBuyNow">UP Now filter: at or above ($)</label><input id="inUpBuyNow" type="number" min="0" max="100000" step="0.01" inputmode="decimal"></div><p id="settingsBuyUp" class="small"></p><button id="editUpBuyRules" class="text-button">View UP rules</button></section>
+          <section class="buy-preview"><h3 class="down">Buy DOWN / NO</h3>
+            <div class="field-row" id="downBuyCentsField"><label for="inDownBuyCents">DOWN buy price trigger (¢)</label><input id="inDownBuyCents" type="number" min="1" max="99" step="0.01" inputmode="decimal"></div>
+            <div class="field-row" id="downBuyNowField"><label for="inDownBuyNow">DOWN Now filter: at or below ($)</label><input id="inDownBuyNow" type="number" min="-100000" max="0" step="0.01" inputmode="decimal"></div><p id="settingsBuyDown" class="small"></p><button id="editDownBuyRules" class="text-button">View DOWN rules</button></section>
+        </div>
+        <p class="micro-note">Previews only, not order buttons. The bot must be running with fresh data, no open position and room within your market trade limit. Changing the preview does not save settings.</p>
+        <div class="field-row"><label for="inDol">Budget per buy, UP or DOWN ($)</label><input id="inDol" type="number" min="1" max="10000" inputmode="decimal"></div>
+        <div class="field-row"><label for="inSlip">Order slippage, both directions (¢)</label><input id="inSlip" type="number" min="0" max="10" inputmode="decimal"></div>
+        <p class="small muted">Stop before changing buy method or signed Now buy thresholds. Fees can add to entry notional. Manual Buy buttons bypass automatic buy signals, including these Now filters.</p>
+        <button class="button secondary full" id="saveEntry">Save UP &amp; DOWN buy settings</button>
+        <p id="buySaveState" class="small muted" role="status"></p>
+        <p id="buySaveFeedback" class="feedback" role="status"></p>
+      </fieldset>
+      <fieldset id="entryWindowSettings"><legend>Betting time window · UP &amp; DOWN buys</legend>
+        <p id="entryWindowCompatibility" class="notice small" role="status"></p>
+        <label class="rule-toggle"><input id="ew-entryWindowEnabled" data-testid="entry-window-enabled" type="checkbox">Only allow buys within this market-time window</label>
+        <div class="field-row"><label for="ew-entryStartMinutes">Start buying (minutes after market opens)</label><input id="ew-entryStartMinutes" data-testid="entry-window-start" type="number" min="0" max="14.99" step="0.01" inputmode="decimal"></div>
+        <label class="rule-toggle"><input id="ew-entryEndAtClose" data-testid="entry-window-until-close" type="checkbox">Allow buys until market close</label>
+        <div class="field-row"><label for="ew-entryEndMinutes">Stop buying (minutes after market opens)</label><input id="ew-entryEndMinutes" data-testid="entry-window-end" type="number" min="0.01" max="15" step="0.01" inputmode="decimal"></div>
+        <p class="micro-note">Uncheck “until market close” to choose an earlier stop time. Times restart from each market's actual opening, not from when you start the bot. 2.5 means 2 minutes 30 seconds. Start is inclusive; end is exclusive. The final 5 seconds always block new buys.</p>
+        <p id="entryWindowExample" class="micro-note" data-testid="entry-window-example"></p>
+        <p id="entryWindowLive" class="notice small" role="status" data-testid="entry-window-live"></p>
+        <p class="micro-note">Additional to every buy rule, including manual buys and re-entry, for UP and DOWN. Waiting does not guarantee better entries or prevent losses. Existing positions keep their selected exits outside the window; this setting does not sell at the cutoff. OFF preserves existing behavior.</p>
+        <p id="entryWindowSaveState" class="small muted" role="status"></p>
+        <p id="entryWindowFeedback" class="feedback" role="status"></p>
+        <button id="applyEntryWindow" type="button" class="button secondary full" data-testid="apply-entry-window">Apply betting time window</button>
+        <button id="reloadEntryWindow" type="button" class="text-button" data-testid="reload-entry-window">Reload saved window</button>
+      </fieldset>
+      <fieldset><legend>Re-entry after a sell · UP &amp; DOWN</legend>
+        <label class="rule-toggle"><input id="inReentryEnabled" type="checkbox">Allow UP or DOWN re-entry after a completed sell</label>
+        <div class="field-row"><label for="inReentryCooldown">Cooldown after sell (seconds)</label><input id="inReentryCooldown" type="number" min="0" max="3600" step="1" inputmode="numeric"></div>
+        <div class="field-row"><label for="inMaxTrades">Maximum trades per market</label><input id="inMaxTrades" type="number" min="1" max="100" step="1" inputmode="numeric"></div>
+        <p class="small muted">Includes the first buy, shared across UP and DOWN. A partial or failed sell does not unlock re-entry. After the cooldown, your selected entry signal must qualify again. No new buys in the final 5 seconds.</p>
+        <p class="small muted">Off by default. Stop before changing. Stop/start, clearing results and resetting paper cash do not reset the market trade count. More entries can increase losses and fees.</p>
+        <h3>Buy back above or below the Sold line</h3>
+        <p class="small muted">The amber horizontal SOLD line moves to each new completed sale's recorded Now value. Choose which contract to buy, whether Now must rise or fall, and the dollar distance from that line. Each new completed sale resets the reference automatically; partial sales do not.</p>
+        <p class="small muted">Additional automatic re-entry requirements, not replacements for your buy rules. Uses the latest completed sell in this mode and current market, including a sell of the other side. First buys and manual buys bypass this signal-only filter.</p>
+        <label class="rule-toggle"><input id="inUpRebuyEnabled" type="checkbox">Enable Sold-line rule for buying UP</label>
+        <label class="input-label" for="inUpRebuyDirection">UP Now must move</label>
+        <select id="inUpRebuyDirection"><option value="above">Rise above Sold line by amount</option><option value="below">Fall below Sold line by amount</option></select>
+        <div class="field-row"><label for="inUpRebuyMove">UP distance from Sold line ($)</label><input id="inUpRebuyMove" type="number" min="0" max="100000" step="0.01" inputmode="decimal"></div>
+        <p id="upRebuyPreview" class="rebuy-preview small" role="status"></p>
+        <label class="rule-toggle"><input id="inDownRebuyEnabled" type="checkbox">Enable Sold-line rule for buying DOWN</label>
+        <label class="input-label" for="inDownRebuyDirection">DOWN Now must move</label>
+        <select id="inDownRebuyDirection"><option value="below">Fall below Sold line by amount</option><option value="above">Rise above Sold line by amount</option></select>
+        <div class="field-row"><label for="inDownRebuyMove">DOWN distance from Sold line ($)</label><input id="inDownRebuyMove" type="number" min="0" max="100000" step="0.01" inputmode="decimal"></div>
+        <p id="downRebuyPreview" class="rebuy-preview small" role="status"></p>
+        <p id="soldReentrySettingsStatus" class="small muted" role="status"></p>
+        <p class="micro-note">Example: sell at Now +$100, UP above by $20 requires Now ≥ +$120; DOWN below by $20 requires Now ≤ +$80. Cooldown, trade cap, cash-out locks and other enabled entry rules still apply. Equality passes. No fresh sell Now recorded = enabled automatic re-entry blocked. Both switches default OFF.</p>
+        <button id="saveReentry" class="button secondary full">Save re-entry settings</button>
+      </fieldset>
+      <fieldset><legend>Account connection</legend><p id="keyStatus" class="small muted">No API key saved.</p><label class="input-label" for="inKeyId">Kalshi API key ID</label><input id="inKeyId" type="text" autocomplete="off" spellcheck="false"><label class="input-label" for="inKey">Private key</label><textarea id="inKey" rows="4" autocomplete="off" spellcheck="false" placeholder="Full PEM key, including BEGIN and END lines"></textarea><div class="manual"><button id="saveKey" class="button secondary">Verify &amp; save key</button><button id="clearKey" class="text-button danger">Remove key</button></div><p class="micro-note">Do not share your key. Stored privately on this copy’s backend, not in the web bundle. Keys and history from the old app are not imported.</p></fieldset>
+      <div id="armArea" hidden><p id="armStatus" class="notice">Trading is not armed.</p><button id="armTrading" class="button danger-button full">Arm trading</button></div>
+      <button id="resetPaper" class="text-button">Reset paper cash to $1,000</button>
+      <div id="settingsFeedback" class="feedback" role="status"></div>
+    </div>
+  </dialog>
+  <dialog id="confirmDialog" aria-labelledby="confirmTitle"><h2 id="confirmTitle">Confirm action</h2><p id="confirmBody"></p><div class="manual"><button id="confirmCancel" class="button secondary">Cancel</button><button id="confirmAccept" class="button danger-button">Confirm</button></div></dialog>
+  <dialog id="optionHelpDialog" aria-labelledby="optionHelpTitle" aria-describedby="optionHelpBody">
+    <div class="dialog-head"><h2 id="optionHelpTitle">About this option</h2><button id="closeOptionHelp" class="text-button" autofocus>Done</button></div>
+    <div id="optionHelpBody" class="option-help-body" tabindex="0" role="region" aria-label="Option explanation"></div>
+    <p class="micro-note">Explanation only. Opening or closing this panel never changes settings.</p>
+  </dialog>
+  <div class="toast" id="toast" role="status"></div>
+</body>
+</html>
