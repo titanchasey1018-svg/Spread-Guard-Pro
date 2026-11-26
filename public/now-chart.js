@@ -41,8 +41,9 @@
     svg.append(el('title',{},'Observed Now with recorded BUY and SOLD markers, optional rebuy levels and position exit levels'));
     const focused=document.activeElement===container.firstElementChild;
     container.replaceChildren(svg);
+    svg.onwheel=(e)=>{e.preventDefault();const rect=svg.getBoundingClientRect();const ratio=Math.max(0,Math.min(1,(e.clientX-rect.left-L)/Math.max(1,R-L)));const span=(end-start)*(e.deltaY>0?1.25:0.8);const minSpan=15000,maxSpan=Math.max(60000,(data.at(-1)?.t||now)-(data[0]?.t||now-minutes*60000));const clamped=Math.max(minSpan,Math.min(maxSpan,span));const anchor=start+(end-start)*ratio;let ns=anchor-clamped*ratio,ne=ns+clamped;if(ne>now){ne=now;ns=Math.max(data[0]?.t||now-minutes*60000,ne-clamped);}window.dispatchEvent(new CustomEvent('sg-chart-view',{detail:{start:ns,end:ne,live:ne>=now-1500}}));};
     if(focused)svg.focus({preventScroll:true});
-    const numbers=data.flatMap(p=>[p.now,...(overlays&&own&&p.position===own.startedAt?[p.best,p.exit,p.stair,p.entryStop,p.line]:[])]).filter(Number.isFinite);
+    const numbers=data.flatMap(p=>[p.now,...(overlays&&own&&p.position===own.startedAt?[p.best,p.exit,p.stair,p.entryStop,p.line,p.ballBarrier]:[])]).filter(Number.isFinite);
     numbers.push(...sales.map(s=>s.now),...levels.map(([,r])=>r.level));
     numbers.push(...buys.map(b=>b.now));
     if(referenceBuy)numbers.push(referenceBuy.now);
@@ -295,6 +296,23 @@
         svg.append(el('rect',{x:cx,y:T+6,width:162,height:24,rx:6,fill:'rgba(15,23,20,0.86)',stroke:'rgba(148,163,184,0.3)'}));
         svg.append(el('text',{x:cx+8,y:T+22,fill:cCol,'font-size':'10.5','font-weight':'700','font-family':'ui-monospace, SFMono-Regular, Menlo, monospace'},cTxt));
       }
+    }
+    const bPts=data.filter(p=>own&&p.position===own.startedAt&&Number.isFinite(p.ballBarrier)&&p.t>=start&&p.t<=end);
+    if(bPts.length){
+      const dPath=bPts.map((p,i)=>`${i===0?'M':'L'}${x(p.t).toFixed(1)} ${y(p.ballBarrier).toFixed(1)}`).join(' ');
+      const lastB=bPts.at(-1);
+      svg.append(el('path',{d:dPath,fill:'none',stroke:'#f59e0b','stroke-width':2,'stroke-dasharray':'5 4',opacity:'0.95'}));
+      svg.append(el('line',{x1:x(lastB.t),x2:R,y1:y(lastB.ballBarrier),y2:y(lastB.ballBarrier),stroke:'#f59e0b','stroke-width':1.5,'stroke-dasharray':'3 3',opacity:'0.8'}));
+      svg.append(el('circle',{cx:R,cy:y(lastB.ballBarrier),r:3.5,fill:'#f59e0b'}));
+      const dVal=Number.isFinite(Number(window.__lastSgState?.settings?.ballBarrierDollars))?Number(window.__lastSgState.settings.ballBarrierDollars):14;
+      svg.append(el('text',{x:Math.max(L+8,R-98),y:Math.max(T+14,y(lastB.ballBarrier)-6),fill:'#fbbf24','font-size':'10','font-weight':'700','font-family':'ui-monospace, SFMono-Regular, Menlo, monospace'},`$${dVal} BAR ${money(lastB.ballBarrier)}`));
+    }
+    const liveTip=data.filter(p=>Number.isFinite(p.now)&&p.t>=start&&p.t<=end).at(-1);
+    if(liveTip){
+      const tx=x(liveTip.t),ty=y(liveTip.now);
+      svg.append(el('circle',{cx:tx,cy:ty,r:15,fill:'rgba(56, 189, 248, 0.22)'}));
+      svg.append(el('circle',{cx:tx,cy:ty,r:9,fill:'rgba(56, 189, 248, 0.42)'}));
+      svg.append(el('circle',{cx:tx,cy:ty,r:4.5,fill:'#ffffff',stroke:'#38bdf8','stroke-width':2}));
     }
     if(livePnl&&Number.isFinite(livePnl.net)){
       const up=livePnl.net>=0;

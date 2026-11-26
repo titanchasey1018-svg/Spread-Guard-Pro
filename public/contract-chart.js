@@ -14,7 +14,11 @@
     return 99;
   }
 
-  function render(state) {
+  let lastDraw = 0;
+  function render(state) { try {
+    const tNow = Date.now();
+    if (tNow - lastDraw < 900) return;
+    lastDraw = tNow;
     const plot = document.getElementById('contractChartPlot');
     const readout = document.getElementById('contractChartReadout');
     const badge = document.getElementById('contractChartBadge');
@@ -22,6 +26,7 @@
 
     const q = state?.quote;
     const mkt = state?.market;
+    const fv = state?.fairValue;
     const own = state?.open && state.open.count > 0 ? state.open : null;
     if (!q || !mkt || q.ticker !== mkt.ticker) {
       badge.textContent = 'WAITING';
@@ -39,10 +44,12 @@
     if (!last || now - last.t >= 400) {
       hist.pts.push({
         t: now,
-        upBid: Number(q.upBid) || null,
-        upAsk: Number(q.upAsk) || null,
-        downBid: Number(q.downBid) || null,
-        downAsk: Number(q.downAsk) || null,
+        upBid: Number.isFinite(Number(q.upBid)) ? Number(q.upBid) : null,
+        upAsk: Number.isFinite(Number(q.upAsk)) ? Number(q.upAsk) : null,
+        downBid: Number.isFinite(Number(q.downBid)) ? Number(q.downBid) : null,
+        downAsk: Number.isFinite(Number(q.downAsk)) ? Number(q.downAsk) : null,
+        upFair: Number.isFinite(fv?.upFair) ? Number(fv.upFair) : null,
+        downFair: Number.isFinite(fv?.downFair) ? Number(fv.downFair) : null,
       });
       while (hist.pts.length > MAX_PTS) hist.pts.shift();
     }
@@ -50,12 +57,15 @@
     const focusSide = own ? (own.side === 'yes' ? 'UP' : 'DOWN') : ((q.upAsk || 0) >= (q.downAsk || 0) ? 'UP' : 'DOWN');
     const bidKey = focusSide === 'UP' ? 'upBid' : 'downBid';
     const askKey = focusSide === 'UP' ? 'upAsk' : 'downAsk';
+    const fairKey = focusSide === 'UP' ? 'upFair' : 'downFair';
     const curBid = q[bidKey];
     const curAsk = q[askKey];
+    const curFair = fv?.[fairKey];
+    const edge = Number.isFinite(curFair) && Number.isFinite(curAsk) ? (curFair - curAsk) : null;
     const spread = Number.isFinite(curBid) && Number.isFinite(curAsk) ? Math.max(0, curAsk - curBid) : null;
 
-    badge.textContent = `${focusSide} ${curBid ?? '--'}¢ / ${curAsk ?? '--'}¢${spread != null ? ` (${spread}¢)` : ''}`;
-    badge.className = 'tag ' + (spread != null && spread <= 3 ? 'good' : 'warn');
+    badge.textContent = `${focusSide} ${curBid ?? '--'}¢ / ${curAsk ?? '--'}¢${edge != null ? ` · Edge ${edge >= 0 ? '+' : ''}${edge.toFixed(1)}¢` : ''}`;
+    badge.className = 'tag ' + (edge != null && edge >= 1.5 && spread <= 3 ? 'good' : spread != null && spread <= 3 ? 'info' : 'warn');
 
     const W = 680, H = 195, L = 38, R = W - 14, T = 16, B = H - 22;
     const pts = hist.pts.filter(p => Number.isFinite(p[bidKey]) || Number.isFinite(p[askKey]));
@@ -96,13 +106,19 @@
       };
       drawLevel(entryCents, '#e2e8f0', '3 3', `ENTRY ${entryCents}¢`);
       drawLevel(beCents, '#fbbf24', '5 3', `BE ${beCents}¢`);
-      drawLevel(tgtCents, '#34d399', '0', `+$${targetDollars.toFixed(2)} @ ${tgtCents}¢`);
-      posNote = ` · Holding ${own.count}x ${focusSide} @ ${entryCents}¢ · Break-even ${beCents}¢ · Net target ${tgtCents}¢`;
+      drawLevel(tgtCents, '#34d399', '0', `+${targetDollars.toFixed(2)} @ ${tgtCents}¢`);
+      const trailCents = Number(state.safety?.contractProfit?.stopCents || state.open?.profitTrail?.stopCents);
+      if (Number.isFinite(trailCents) && trailCents >= 1 && trailCents <= 99) {
+        drawLevel(Math.round(trailCents), '#f472b6', '4 2', `TRAIL ${Math.round(trailCents)}¢`);
+      }
+      posNote = ` · Holding ${own.count}x ${focusSide} @ ${entryCents}¢ · BE ${beCents}¢ · Target ${tgtCents}¢`;
     }
 
+    const fairPts = pts.filter(p => Number.isFinite(p[fairKey])).map(p => `${x(p.t).toFixed(1)},${y(p[fairKey]).toFixed(1)}`).join(' ');
     const askPts = pts.filter(p => Number.isFinite(p[askKey])).map(p => `${x(p.t).toFixed(1)},${y(p[askKey]).toFixed(1)}`).join(' ');
     const bidPts = pts.filter(p => Number.isFinite(p[bidKey])).map(p => `${x(p.t).toFixed(1)},${y(p[bidKey]).toFixed(1)}`).join(' ');
-    if (askPts) svg += `<polyline fill="none" stroke="${lineCol}" stroke-opacity="0.45" stroke-width="1.3" stroke-dasharray="3 3" points="${askPts}"/>`;
+    if (fairPts) svg += `<polyline fill="none" stroke="#38bdf8" stroke-opacity="0.75" stroke-width="1.4" stroke-dasharray="4 3" points="${fairPts}"/>`;
+    if (askPts) svg += `<polyline fill="none" stroke="${lineCol}" stroke-opacity="0.45" stroke-width="1.3" stroke-dasharray="2 3" points="${askPts}"/>`;
     if (bidPts) svg += `<polyline fill="none" stroke="${lineCol}" stroke-width="2.2" points="${bidPts}"/>`;
 
     const lastPt = pts.at(-1);
@@ -112,9 +128,8 @@
 
     svg += `</svg>`;
     plot.innerHTML = svg;
-    readout.textContent = `${focusSide} Bid ${curBid ?? '--'}¢ (solid) · Ask ${curAsk ?? '--'}¢ (dashed) · Shaded zone = 52¢–78¢ sweet spot${posNote}`;
-  }
-
+    const fairNote = Number.isFinite(curFair) ? ` · Fair N(d2) ${curFair.toFixed(1)}¢ (cyan)` : '';
+    readout.textContent = `${focusSide} Bid ${curBid ?? '--'}¢ (solid) · Ask ${curAsk ?? '--'}¢${fairNote}${posNote}`;
+  } catch (_) {} }
   window.ContractChart = { render };
-  setInterval(() => { if (window.__lastSgState) render(window.__lastSgState); }, 450);
 })();

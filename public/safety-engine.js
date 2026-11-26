@@ -255,12 +255,13 @@
     const venues=(m?.venues||[]).filter(v=>v.fresh&&Number.isFinite(v.price)&&
       Number.isFinite(v.ageMs)&&v.ageMs>=0&&v.ageMs<=s.maxFeedAge*1000);
     const cb=venues.find(v=>v.name==='Coinbase');
-    const gap=venues.length>=2?Math.max(...venues.map(v=>v.price))-Math.min(...venues.map(v=>v.price)):null;
+    const aligned=cb?venues.filter(v=>Math.abs(v.price-cb.price)<=s.maxVenueGap+1e-9):[];
+    const gap=aligned.length>=2?Math.max(...aligned.map(v=>v.price))-Math.min(...aligned.map(v=>v.price)):(venues.length>=2?Math.max(...venues.map(v=>v.price))-Math.min(...venues.map(v=>v.price)):null);
     checks.push({name:'Feed age / disagreement',enabled:s.feedEnabled,
-      passed:m?.ready===true&&!!cb&&venues.length>=2&&gap<=s.maxVenueGap+1e-9&&
+      passed:m?.ready===true&&!!cb&&aligned.length>=2&&gap<=s.maxVenueGap+1e-9&&
         quoteFresh(q,market,now)&&now-q.ts<=s.maxFeedAge*1000,
       detail:gap===null?'Need Coinbase and another venue within the age limit.':
-        `${venues.length} recent venues; price range $${gap.toFixed(2)} / maximum $${s.maxVenueGap}.`});
+        `${aligned.length}/${venues.length} venues aligned; spread ${gap.toFixed(2)} / max ${s.maxVenueGap}.`});
     return {side,checks,allowed:checks.every(c=>!c.enabled||c.passed),
       blockers:checks.filter(c=>c.enabled&&!c.passed).map(c=>`${c.name}: ${c.detail}`)};
   }

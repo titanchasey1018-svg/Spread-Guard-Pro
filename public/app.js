@@ -359,6 +359,33 @@
         livePnl={mode:state.settings.mode,net,pct:cost>0?(net/cost)*100:0};
       }
     }
+    try{
+      let posBar=document.getElementById('sgLivePosBar');
+      if(!posBar&&$('nowChartPlot')?.parentNode){
+        posBar=document.createElement('div');posBar.id='sgLivePosBar';
+        posBar.style.cssText='display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:6px 10px;margin:6px 0;border-radius:8px;background:rgba(15,23,42,.88);border:1px solid #334155;font-size:12px;font-weight:700;';
+        const lbl=document.createElement('span');lbl.id='sgLivePosText';
+        const btnWrap=document.createElement('div');btnWrap.style.cssText='display:flex;gap:6px;align-items:center;';
+        const bWrap=document.createElement('label');bWrap.style.cssText='display:flex;align-items:center;gap:4px;font-size:11px;color:#fbbf24;font-weight:700;';bWrap.append('Bar $');
+        const bInp=document.createElement('input');bInp.id='ballBarrierInput';bInp.type='number';bInp.min='0';bInp.max='200';bInp.step='1';bInp.value='10';
+        bInp.style.cssText='width:44px;padding:2px 4px;font-size:11px;border-radius:5px;border:1px solid #f59e0b;background:#0f172a;color:#f8fafc;text-align:center;';
+        bInp.onchange=async()=>{await fetch('/api/ball-barrier',{method:'POST',headers:{'Content-Type':'application/json','x-sg-bot':'local'},body:JSON.stringify({dollars:Number(bInp.value)})});};
+        bWrap.append(bInp);
+        const cBtn=document.createElement('button');cBtn.id='toggleContrarianBtn';cBtn.type='button';cBtn.className='button secondary small';cBtn.style.cssText='padding:3px 8px;font-size:11px;';
+        cBtn.onclick=async()=>{await fetch('/api/contrarian-scalp',{method:'POST',headers:{'Content-Type':'application/json','x-sg-bot':'local'},body:'{}'});};
+        const btn=document.createElement('button');btn.id='toggleBounceBailBtn';btn.type='button';btn.className='button secondary small';btn.style.cssText='padding:3px 8px;font-size:11px;';
+        btn.onclick=async()=>{await fetch('/api/bounce-bail',{method:'POST',headers:{'Content-Type':'application/json','x-sg-bot':'local'},body:'{}'});};
+        const crBtn=document.createElement('button');crBtn.id='toggleCrowdBtn';crBtn.type='button';crBtn.className='button secondary small';crBtn.style.cssText='padding:3px 8px;font-size:11px;';crBtn.onclick=async()=>{await fetch('/api/crowd-filter',{method:'POST',headers:{'Content-Type':'application/json','x-sg-bot':'local'},body:'{}'});};btnWrap.append(bWrap,crBtn,cBtn,btn);posBar.append(lbl,btnWrap);$('nowChartPlot').parentNode.insertBefore(posBar,$('nowChartPlot'));
+      }
+      if(posBar){
+        const o=state.open,lbl=document.getElementById('sgLivePosText'),btn=document.getElementById('toggleBounceBailBtn'),cBtn=document.getElementById('toggleContrarianBtn'),bInp=document.getElementById('ballBarrierInput');
+        if(lbl){lbl.textContent=o&&o.count>0?`POSITION: ${o.side==='yes'?'UP':'DOWN'} ${o.count}x @ ${Math.round((o.avg||0)*100)}¢`:`POSITION: FLAT (0) · ${state.running?(state.armedLive?'ARMED':'PAPER'):'STOPPED'}`;lbl.style.color=o&&o.count>0?'#34d399':'#e2e8f0';}
+        if(bInp&&document.activeElement!==bInp){const dv=Number.isFinite(Number(state.settings?.ballBarrierDollars))?Number(state.settings.ballBarrierDollars):10;bInp.value=String(dv);}
+        const crBtn=document.getElementById('toggleCrowdBtn');if(crBtn){const crOn=state.settings?.crowdFilterEnabled!==false;const cs=state.crowdSentiment||{};const uAvg=Number.isFinite(Number(cs.avgUpPct))?Number(cs.avgUpPct):(Number.isFinite(Number(cs.upPct))?Number(cs.upPct):50);const dAvg=Number.isFinite(Number(cs.avgDownPct))?Number(cs.avgDownPct):(100-uAvg);const uCol=uAvg>=60?'#34d399':'#cbd5e1';const dCol=dAvg>=60?'#f87171':'#cbd5e1';crBtn.innerHTML=`<span style="color:${uCol}">UP ${uAvg}%</span> <span style="color:#64748b">|</span> <span style="color:${dCol}">DN ${dAvg}%</span> · ${crOn?'ON':'OFF'}`;crBtn.title=`Blended (55% Kalshi Button + 45% Crowd Flow) | Button: ${cs.btnUpPct??uAvg}% UP / ${cs.btnDownPct??dAvg}% DN | Crowd: ${cs.upPct??uAvg}% UP / ${cs.downPct??dAvg}% DN`;crBtn.style.borderColor=crOn?'#a78bfa':'#64748b';}
+        if(cBtn){const cOn=state.settings?.contrarianScalpEnabled===true;cBtn.textContent=`Contrarian: ${cOn?'ON':'OFF'}`;cBtn.style.borderColor=cOn?'#38bdf8':'#64748b';}
+        if(btn){const on=state.settings?.safety?.bounceBailEnabled!==false;btn.textContent=`Bounce Bail: ${on?'ON':'OFF'}`;btn.style.borderColor=on?'#34d399':'#64748b';}
+      }
+    }catch(_e){}
     window.__lastSgState=state;if(window.ContractChart)window.ContractChart.render(state);NowChart.draw($('nowChartPlot'),$('chartReadout'),points,
       own,chartMinutes,state.serverTime,t,own?state.guard?.staircase:null,own?state.guard?.entryProtection:null,sales,own?{}:rebuy,buys,view,LineTrailUI.overlay(state),livePnl,state.whaleAlert||null,{up:Number(state.settings?.upBuyNow),down:Number(state.settings?.downBuyNow)},state.fairValue||null,{nowDiff:state.feeds?.nowDiff,targetDiff:state.feeds?.targetDiff,kalshiDiff:state.kalshiIndex?.nowDiff});
     $('trailStatus').textContent=t?`${side} fixed trail · ${t.action.replace('_',' ')}`:

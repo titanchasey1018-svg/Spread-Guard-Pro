@@ -61,11 +61,19 @@
       const tag=JSON.stringify([kind,c[p+'StageAt'],c[p+'StagePullback']]);
       const owned=open?.profitTrail?.followingTag===tag?open.profitTrail:null;
       const d=Safety.profitExit(s,{...open,profitTrail:owned},mark,running);
-      const lateWindow=Number.isFinite(open?.marketCloseTime)&&(open.marketCloseTime-at)<=120000;
-      const tightened=d.active&&(d.best>=c[p+'StageAt']-1e-9||lateWindow);
-      const basePullback=d.best>=c[p+'StageAt']-1e-9?c[p+'StagePullback']:(lateWindow?d.pullback*0.5:d.pullback);
+      const remMs=Number.isFinite(open?.marketCloseTime)?(open.marketCloseTime-at):Infinity;
+      const lateWindow=remMs<=120000;
+      const gammaWindow=!lateWindow&&remMs<=240000;
+      const flowFlip=d.best>=0.65&&Number.isFinite(metrics?.obi)&&Number.isFinite(metrics?.cvd15s)&&(
+        (p==='up'&&metrics.obi<=-0.45&&metrics.cvd15s<=-1.0)||
+        (p==='down'&&metrics.obi>=0.45&&metrics.cvd15s>=1.0)
+      );
+      const tightened=d.active&&(d.best>=c[p+'StageAt']-1e-9||lateWindow||gammaWindow||flowFlip);
+      let basePullback=d.best>=c[p+'StageAt']-1e-9?c[p+'StagePullback']:d.pullback;
+      if(lateWindow||flowFlip)basePullback=Math.min(basePullback,d.pullback*0.5);
+      else if(gammaWindow)basePullback=Math.min(basePullback,d.pullback*0.7);
       const pullback=Math.max(0.05,Number(basePullback.toFixed(2)));
-      const dynamicFloor=d.best>=2.0?d.best*0.75:(lateWindow&&d.best>0.4?d.best*0.6:-Infinity);
+      const dynamicFloor=d.best>=2.0?d.best*0.75:((lateWindow||flowFlip)&&d.best>=0.5?d.best*0.7:(gammaWindow&&d.best>=0.65?d.best*0.6:-Infinity));
       let level=d.active?Math.max(d.best-pullback,d.floor??-Infinity,dynamicFloor):null;
       if(level!==null&&owned?.key===d.state.key&&Number.isFinite(owned.stagedLevel))
         level=Math.max(level,owned.stagedLevel);

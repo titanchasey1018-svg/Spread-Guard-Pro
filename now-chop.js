@@ -84,7 +84,8 @@ class NowChop {
     const recentPullbackUp = round(recentMax - last.now, 100);
     const recentPullbackDown = round(last.now - recentMin, 100);
 
-    const measured = {...info, crossings, pathUsd:round(path, 100), rangeUsd, recentPullbackUp, recentPullbackDown, bandUsd:round(band, 100)};
+    const measured = {...info, crossings, pathUsd:round(path, 100), rangeUsd, recentPullbackUp, recentPullbackDown,
+      net20s: recent.length >= 2 ? round(recent.at(-1).now - recent.now, 2) : 0, bandUsd:round(band, 100)};
     if (path < quietPath || rangeUsd < minRange) return {...measured, label:'QUIET', score:null, efficiency:null};
 
     const slowEff = Math.min(1, Math.abs(last.now - first.now) / path);

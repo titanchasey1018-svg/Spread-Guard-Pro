@@ -21,11 +21,14 @@ function evaluate(enabled,reading,side,requireTwoCrossings=false){
       reason:`Skip choppy buys: ${side} automatic buy blocked by Choppy Kalshi Now${score===null?'':` (${score}/100)`}`+
         (requireTwoCrossings?` with ${crossings} target crossings.`:'.')};
   // Block buying straight into an active 20-second reversal against the intended trade side
-  const pullbackLimit = Number.isFinite(reading?.bandUsd) ? reading.bandUsd * 3 : 7.5;
+  const baseLimit = Number.isFinite(reading?.bandUsd) ? reading.bandUsd * 6 : 18;
+  const pullbackLimit = label === 'TRENDING' ? Math.max(30, (reading?.rangeUsd || 0) * 0.30) : Math.max(18, baseLimit);
   const pullback = side === 'UP' ? reading?.recentPullbackUp : reading?.recentPullbackDown;
-  if(Number.isFinite(pullback) && pullback > pullbackLimit)
+  const net20 = Number.isFinite(reading?.net20s) ? (side === 'UP' ? reading.net20s : -reading.net20s) : 0;
+  const strongNetTrend = label === 'TRENDING' && net20 >= 15;
+  if(!strongNetTrend && Number.isFinite(pullback) && pullback > pullbackLimit)
     return {...measured,allowed:false,
-      reason:`Skip choppy buys: ${side} blocked by $${pullback.toFixed(2)} 20s reversal pullback against entry.`};
+      reason:`Skip choppy buys: ${side} blocked by ${pullback.toFixed(2)} 20s reversal pullback against entry.`};
   return {...measured,allowed:true,reason:label==='UNAVAILABLE'?
     `Skip choppy buys: ${side} Kalshi Now unavailable; existing buy rules still apply.`:
     label==='CHOPPY'&&requireTwoCrossings?`${side} Choppy reading did not meet the two-crossing requirement.`:

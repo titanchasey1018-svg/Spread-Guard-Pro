@@ -77,8 +77,6 @@ function start() {
   connect('Bitstamp', 'wss://ws.bitstamp.net',
     { event: 'bts:subscribe', data: { channel: `live_trades_${symbol}` } },
     (d, put) => { if (d.event === 'trade') put(d.data?.price, Number(d.data?.timestamp) * 1000); });
-  connect('Gemini', `wss://api.gemini.com/v1/marketdata/${symbol}`, null,
-    (d, put) => { for (const e of d.events || []) if (e.type === 'trade' && e.reason !== 'initial') put(e.price, d.timestampms); });
   connect('BinanceLead', ['wss:', '', 'ws.' + 'okx.com' + ':8443', 'ws', 'v5', 'public'].join('/'),
     { op: 'subscribe', args: [{ channel: 'bbo-tbt', instId: 'BTC-USDT' }] },
     (d) => {
@@ -92,7 +90,7 @@ function start() {
     });
 }
 function snapshot(strike, quoteTs, now = Date.now()) {
-  const rows = (asset==='BTC'?['Coinbase', 'Kraken', 'Bitstamp', 'Gemini']:['Coinbase','Kraken']).map(name => {
+  const rows = (asset==='BTC'?['Coinbase', 'Kraken', 'Bitstamp']:['Coinbase','Kraken']).map(name => {
     const v = venues[name];
     return { name, price: v?.price ?? null, ageMs: v ? now - v.at : null,
       fresh: !!v && v.connected && now - v.at <= STALE_MS };
