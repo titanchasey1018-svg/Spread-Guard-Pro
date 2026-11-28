@@ -381,11 +381,65 @@
         const o=state.open,lbl=document.getElementById('sgLivePosText'),btn=document.getElementById('toggleBounceBailBtn'),cBtn=document.getElementById('toggleContrarianBtn'),bInp=document.getElementById('ballBarrierInput');
         if(lbl){lbl.textContent=o&&o.count>0?`POSITION: ${o.side==='yes'?'UP':'DOWN'} ${o.count}x @ ${Math.round((o.avg||0)*100)}¢`:`POSITION: FLAT (0) · ${state.running?(state.armedLive?'ARMED':'PAPER'):'STOPPED'}`;lbl.style.color=o&&o.count>0?'#34d399':'#e2e8f0';}
         if(bInp&&document.activeElement!==bInp){const dv=Number.isFinite(Number(state.settings?.ballBarrierDollars))?Number(state.settings.ballBarrierDollars):10;bInp.value=String(dv);}
-        const crBtn=document.getElementById('toggleCrowdBtn');if(crBtn){const crOn=state.settings?.crowdFilterEnabled!==false;const cs=state.crowdSentiment||{};const uAvg=Number.isFinite(Number(cs.avgUpPct))?Number(cs.avgUpPct):(Number.isFinite(Number(cs.upPct))?Number(cs.upPct):50);const dAvg=Number.isFinite(Number(cs.avgDownPct))?Number(cs.avgDownPct):(100-uAvg);const uCol=uAvg>=60?'#34d399':'#cbd5e1';const dCol=dAvg>=60?'#f87171':'#cbd5e1';crBtn.innerHTML=`<span style="color:${uCol}">UP ${uAvg}%</span> <span style="color:#64748b">|</span> <span style="color:${dCol}">DN ${dAvg}%</span> · ${crOn?'ON':'OFF'}`;crBtn.title=`Blended (55% Kalshi Button + 45% Crowd Flow) | Button: ${cs.btnUpPct??uAvg}% UP / ${cs.btnDownPct??dAvg}% DN | Crowd: ${cs.upPct??uAvg}% UP / ${cs.downPct??dAvg}% DN`;crBtn.style.borderColor=crOn?'#a78bfa':'#64748b';}
+        const crBtn=document.getElementById('toggleCrowdBtn');if(crBtn){const crOn=state.settings?.crowdFilterEnabled!==false;const cs=state.crowdSentiment||{};const uAvg=Number.isFinite(Number(cs.avgUpPct))?Number(cs.avgUpPct):(Number.isFinite(Number(cs.upPct))?Number(cs.upPct):50);const dAvg=Number.isFinite(Number(cs.avgDownPct))?Number(cs.avgDownPct):(100-uAvg);const uCol=uAvg>=60?'#34d399':'#cbd5e1';const dCol=dAvg>=60?'#f87171':'#cbd5e1';const uSm=Number.isFinite(Number(cs.upSmoothPct))?`S:${Number(cs.upSmoothPct).toFixed(0)}% `:'';const dSm=Number.isFinite(Number(cs.downSmoothPct))?`S:${Number(cs.downSmoothPct).toFixed(0)}% `:'';const uEd=Number.isFinite(Number(cs.upEdgePct))?` (${uSm}${Number(cs.upEdgePct)>=0?'+':''}${Number(cs.upEdgePct).toFixed(1)}%)`:'';const dEd=Number.isFinite(Number(cs.downEdgePct))?` (${dSm}${Number(cs.downEdgePct)>=0?'+':''}${Number(cs.downEdgePct).toFixed(1)}%)`:'';crBtn.innerHTML=`<span style="color:${uCol}">UP ${uAvg}%${uEd}</span> <span style="color:#64748b">|</span> <span style="color:${dCol}">DN ${dAvg}%${dEd}</span> · ${crOn?'ON':'OFF'}`;crBtn.title=`Blended (55% Kalshi Button + 45% Crowd Flow) | Button: ${cs.btnUpPct??uAvg}% UP / ${cs.btnDownPct??dAvg}% DN | Crowd: ${cs.upPct??uAvg}% UP / ${cs.downPct??dAvg}% DN`;crBtn.style.borderColor=crOn?'#a78bfa':'#64748b';}
         if(cBtn){const cOn=state.settings?.contrarianScalpEnabled===true;cBtn.textContent=`Contrarian: ${cOn?'ON':'OFF'}`;cBtn.style.borderColor=cOn?'#38bdf8':'#64748b';}
         if(btn){const on=state.settings?.safety?.bounceBailEnabled!==false;btn.textContent=`Bounce Bail: ${on?'ON':'OFF'}`;btn.style.borderColor=on?'#34d399':'#64748b';}
       }
     }catch(_e){}
+
+    try {
+      let smBox = document.getElementById('sgSmoothMatrixBox');
+      if (!smBox && $('nowChartPlot')) {
+        smBox = document.createElement('div');
+        smBox.id = 'sgSmoothMatrixBox';
+        smBox.style.cssText = 'margin:8px 0;padding:10px 12px;border-radius:10px;background:rgba(15,23,42,.92);border:1px solid #334155;font-size:12px;';
+        smBox.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+            <strong style="color:#f8fafc;font-size:13px;">Live SmoothScore &amp; Rule Matrix (PASS / FAIL)</strong>
+            <span id="sgMatrixSummary" style="font-size:11px;font-weight:700;color:#94a3b8;">Evaluating...</span>
+          </div>
+          <div id="sgMatrixGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin-bottom:8px;"></div>
+          <details id="sgSmoothDrop" style="border-top:1px solid #1e293b;padding-top:8px;">
+            <summary style="cursor:pointer;font-weight:700;color:#38bdf8;font-size:12px;">SmoothScore &amp; Edge Buy/Sell Settings (UP / DOWN)</summary>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-top:8px;font-size:11px;">
+              <label style="display:flex;flex-direction:column;gap:3px;color:#cbd5e1;">Rule Mode<select id="srMode" style="padding:4px;border-radius:5px;background:#0f172a;color:#f8fafc;border:1px solid #475569;"><option value="combined">Combined (With Other Rules)</option><option value="pure">SmoothScore Pure Only</option></select></label>
+              <label style="display:flex;flex-direction:column;gap:3px;color:#34d399;">UP Buy (&ge; %)<input id="srUpBuy" type="number" step="0.5" style="padding:4px;border-radius:5px;background:#0f172a;color:#f8fafc;border:1px solid #475569;"></label>
+              <label style="display:flex;flex-direction:column;gap:3px;color:#34d399;">UP Sell (&lt; %)<input id="srUpSell" type="number" step="0.5" style="padding:4px;border-radius:5px;background:#0f172a;color:#f8fafc;border:1px solid #475569;"></label>
+              <label style="display:flex;flex-direction:column;gap:3px;color:#f87171;">DOWN Buy (&ge; %)<input id="srDnBuy" type="number" step="0.5" style="padding:4px;border-radius:5px;background:#0f172a;color:#f8fafc;border:1px solid #475569;"></label>
+              <label style="display:flex;flex-direction:column;gap:3px;color:#f87171;">DOWN Sell (&lt; %)<input id="srDnSell" type="number" step="0.5" style="padding:4px;border-radius:5px;background:#0f172a;color:#f8fafc;border:1px solid #475569;"></label>
+              <label style="display:flex;flex-direction:column;gap:3px;color:#fbbf24;">Min Net Edge (&ge; %)<input id="srEdge" type="number" step="0.5" style="padding:4px;border-radius:5px;background:#0f172a;color:#f8fafc;border:1px solid #475569;"></label>
+              <label style="display:flex;flex-direction:column;gap:3px;color:#cbd5e1;">Min Ask (&cent;)<input id="srMinAsk" type="number" step="1" style="padding:4px;border-radius:5px;background:#0f172a;color:#f8fafc;border:1px solid #475569;"></label>
+              <label style="display:flex;flex-direction:column;gap:3px;color:#cbd5e1;">Max Ask (&cent;)<input id="srMaxAsk" type="number" step="1" style="padding:4px;border-radius:5px;background:#0f172a;color:#f8fafc;border:1px solid #475569;"></label>
+              <label style="display:flex;flex-direction:column;gap:3px;color:#cbd5e1;">Max Spread (&cent;)<input id="srSpread" type="number" step="1" style="padding:4px;border-radius:5px;background:#0f172a;color:#f8fafc;border:1px solid #475569;"></label>
+              <label style="display:flex;flex-direction:column;gap:3px;color:#a78bfa;">Peak Drop Sell (&ge; %)<input id="srDrop" type="number" step="0.5" style="padding:4px;border-radius:5px;background:#0f172a;color:#f8fafc;border:1px solid #475569;"></label>
+              <label style="display:flex;flex-direction:column;gap:3px;color:#a78bfa;">Confirm Timer (s)<input id="srConf" type="number" step="0.5" style="padding:4px;border-radius:5px;background:#0f172a;color:#f8fafc;border:1px solid #475569;"></label>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:8px;"><button id="srSaveBtn" type="button" class="button primary small">Save &amp; Apply Rules</button><span id="srSaveMsg" style="font-size:11px;color:#34d399;"></span></div>
+          </details>`;
+        const readoutEl = $('chartReadout') || $('nowChartPlot');
+        readoutEl.parentNode.insertBefore(smBox, readoutEl.nextSibling);
+        document.getElementById('srSaveBtn').onclick = async () => {
+          const payload = { mode: document.getElementById('srMode').value, upBuyMin: Number(document.getElementById('srUpBuy').value), upSellMax: Number(document.getElementById('srUpSell').value), downBuyMin: Number(document.getElementById('srDnBuy').value), downSellMax: Number(document.getElementById('srDnSell').value), minEdgePct: Number(document.getElementById('srEdge').value), minAsk: Number(document.getElementById('srMinAsk').value), maxAsk: Number(document.getElementById('srMaxAsk').value), maxSpread: Number(document.getElementById('srSpread').value), peakDropPct: Number(document.getElementById('srDrop').value), confirmSec: Number(document.getElementById('srConf').value) };
+          const r = await fetch('/api/smooth-rules', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-sg-bot': 'local' }, body: JSON.stringify(payload) });
+          const j = await r.json();
+          document.getElementById('srSaveMsg').textContent = j.ok ? 'Saved & active!' : (j.error || 'Error');
+          setTimeout(() => { const m = document.getElementById('srSaveMsg'); if (m) m.textContent = ''; }, 3000);
+        };
+      }
+      const sm = state.smoothMatrix;
+      if (smBox && sm) {
+        const r = sm.rules || {}, setVal = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = String(v); };
+        setVal('srMode', r.mode || 'combined'); setVal('srUpBuy', r.upBuyMin ?? 60); setVal('srUpSell', r.upSellMax ?? 53); setVal('srDnBuy', r.downBuyMin ?? 60); setVal('srDnSell', r.downSellMax ?? 53); setVal('srEdge', r.minEdgePct ?? 1.5); setVal('srMinAsk', r.minAsk ?? 46); setVal('srMaxAsk', r.maxAsk ?? 66); setVal('srSpread', r.maxSpread ?? 2); setVal('srDrop', r.peakDropPct ?? 6); setVal('srConf', r.confirmSec ?? 1.0);
+        const badge = (c) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 6px;border-radius:5px;background:rgba(30,41,59,.7);margin-bottom:3px;"><span style="color:#cbd5e1;">${c.label}</span><span style="font-weight:700;color:${c.pass ? '#34d399' : '#f87171'};">${c.pass ? 'PASS' : 'FAIL'} (${c.val})</span></div>`;
+        const legacyUp = state.guard?.upReason || state.entry?.upReason || '', legacyDn = state.guard?.downReason || state.entry?.downReason || '';
+        const upExtra = legacyUp ? `<div style="font-size:10.5px;color:#94a3b8;margin-top:4px;">Other Rules: ${legacyUp}</div>` : '';
+        const dnExtra = legacyDn ? `<div style="font-size:10.5px;color:#94a3b8;margin-top:4px;">Other Rules: ${legacyDn}</div>` : '';
+        const exitHtml = (sm.exitChecks && sm.exitChecks.length) ? `<div style="padding:6px;border-radius:7px;background:#0f172a;border:1px solid #f59e0b;"><div style="font-weight:700;color:#fbbf24;margin-bottom:4px;">ACTIVE EXIT CHECKS</div>${sm.exitChecks.map(badge).join('')}</div>` : '';
+        document.getElementById('sgMatrixGrid').innerHTML = `<div style="padding:6px;border-radius:7px;background:#0f172a;border:1px solid ${sm.up?.allPass ? '#10b981' : '#334155'};"><div style="font-weight:700;color:#34d399;margin-bottom:4px;">UP BUY CHECKS · ${sm.up?.allPass ? 'ALL PASS' : 'WAITING'}</div>${(sm.up?.checks || []).map(badge).join('')}${upExtra}</div><div style="padding:6px;border-radius:7px;background:#0f172a;border:1px solid ${sm.down?.allPass ? '#10b981' : '#334155'};"><div style="font-weight:700;color:#f87171;margin-bottom:4px;">DOWN BUY CHECKS · ${sm.down?.allPass ? 'ALL PASS' : 'WAITING'}</div>${(sm.down?.checks || []).map(badge).join('')}${dnExtra}</div>${exitHtml}`;
+        document.getElementById('sgMatrixSummary').textContent = `Mode: ${(r.mode || 'combined').toUpperCase()} · UP: ${sm.up?.allPass ? 'READY' : 'WAIT'} | DN: ${sm.down?.allPass ? 'READY' : 'WAIT'}`;
+      }
+    } catch (_smErr) {}
+
     window.__lastSgState=state;if(window.ContractChart)window.ContractChart.render(state);NowChart.draw($('nowChartPlot'),$('chartReadout'),points,
       own,chartMinutes,state.serverTime,t,own?state.guard?.staircase:null,own?state.guard?.entryProtection:null,sales,own?{}:rebuy,buys,view,LineTrailUI.overlay(state),livePnl,state.whaleAlert||null,{up:Number(state.settings?.upBuyNow),down:Number(state.settings?.downBuyNow)},state.fairValue||null,{nowDiff:state.feeds?.nowDiff,targetDiff:state.feeds?.targetDiff,kalshiDiff:state.kalshiIndex?.nowDiff});
     $('trailStatus').textContent=t?`${side} fixed trail · ${t.action.replace('_',' ')}`:

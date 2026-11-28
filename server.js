@@ -1373,16 +1373,88 @@ function computeCrowdSentiment(b,m){
   if(Number.isFinite(obi)){score+=Math.max(-1,Math.min(1,obi))*0.30;weight+=0.30;}
   const vel=Number(m?.binanceVel3s);
   if(Number.isFinite(vel)){score+=Math.max(-1,Math.min(1,vel/8))*0.25;weight+=0.25;}
-  const q=b?.quote;
-  if(Number.isFinite(q?.upBid)&&Number.isFinite(q?.downBid)){
-    const qBias=(q.upBid-q.downBid)/100;
-    score+=Math.max(-0.5,Math.min(0.5,qBias))*0.25;weight+=0.25;
+  const _fvObj=(typeof computeFairValue==='function'&&b?.market&&m?.ready)?computeFairValue(b,m):null;const fvUp=Number(_fvObj?.fairUp);
+  const spotDiff=Number(m?.nowDiff);
+  const spotProb=Number.isFinite(fvUp)?(fvUp/100):(Number.isFinite(spotDiff)?(1/(1+Math.exp(-spotDiff/24))):null);
+  if(Number.isFinite(spotProb)){
+    const spotBias=Math.max(-1,Math.min(1,(spotProb-0.5)*2));
+    score+=spotBias*1.25;weight+=1.25;
   }
   const norm=weight>0?(score/weight):0;
   const upPct=Math.max(5,Math.min(95,Math.round(50+(norm*45))));
   const downPct=100-upPct;
-  return {upPct,downPct,dominant:upPct>=55?'UP':(downPct>=55?'DOWN':'SPLIT')};
+  const calcEdge = (prob, ask, bid) => {
+    if (!Number.isFinite(prob) || !Number.isFinite(ask) || ask <= 0 || ask >= 100) return null;
+    const feePct = (feeFor(15, ask / 100) / 15) * 100;
+    const halfSpr = Number.isFinite(bid) ? Math.max(0, ask - bid) / 2 : 0.5;
+    return +(prob - (ask + feePct + halfSpr)).toFixed(1);
+  };
+  const q=b?.quote;
+  const upEdgePct = calcEdge(upPct, Number(q?.upAsk), Number(q?.upBid));
+  const downEdgePct = calcEdge(downPct, Number(q?.downAsk), Number(q?.downBid));
+  const normVel = Number.isFinite(vel) ? Math.max(-1, Math.min(1, vel / 6)) : 0;
+  const rawUp = Math.max(0, Math.min(100, upPct + (Number.isFinite(upEdgePct) ? 1.5 * upEdgePct : 0) + (5.0 * normVel)));
+  const rawDn = Math.max(0, Math.min(100, downPct + (Number.isFinite(downEdgePct) ? 1.5 * downEdgePct : 0) - (5.0 * normVel)));
+  const tkr = b?.market?.ticker || 'none';
+  if (!b._smoothScore || b._smoothScore.ticker !== tkr) {
+    b._smoothScore = { ticker: tkr, up: rawUp, down: rawDn };
+  } else {
+    b._smoothScore.up = b._smoothScore.up + 0.35 * (rawUp - b._smoothScore.up);
+    b._smoothScore.down = b._smoothScore.down + 0.35 * (rawDn - b._smoothScore.down);
+  }
+  const upSmoothPct = +b._smoothScore.up.toFixed(1);
+  const downSmoothPct = +b._smoothScore.down.toFixed(1);
+  return {upPct,downPct,upEdgePct,downEdgePct,upSmoothPct,downSmoothPct,dominant:upPct>=55?'UP':(downPct>=55?'DOWN':'SPLIT')};
 }
+
+const SMOOTH_RULES_PATH = '/var/lib/spread-guard/smooth-rules.json';
+const DEFAULT_SMOOTH_RULES = { mode: 'combined', upBuyMin: 60.0, upSellMax: 53.0, downBuyMin: 60.0, downSellMax: 53.0, minEdgePct: 1.5, minAsk: 46, maxAsk: 66, maxSpread: 2, peakDropPct: 6.0, confirmSec: 1.0 };
+function loadSmoothRules() {
+  try { return { ...DEFAULT_SMOOTH_RULES, ...JSON.parse(fs.readFileSync(SMOOTH_RULES_PATH, 'utf8')) }; }
+  catch { return { ...DEFAULT_SMOOTH_RULES }; }
+}
+function saveSmoothRules(next) {
+  const clean = { ...DEFAULT_SMOOTH_RULES };
+  if (next && typeof next === 'object') {
+    if (next.mode === 'pure' || next.mode === 'combined') clean.mode = next.mode;
+    for (const k of ['upBuyMin','upSellMax','downBuyMin','downSellMax','minEdgePct','minAsk','maxAsk','maxSpread','peakDropPct','confirmSec']) {
+      if (Number.isFinite(Number(next[k]))) clean[k] = Number(next[k]);
+    }
+  }
+  fs.writeFileSync(SMOOTH_RULES_PATH, JSON.stringify(clean, null, 2));
+  return clean;
+}
+function evaluateSmoothMatrix(b, m) {
+  const sr = b.smoothRules || (b.smoothRules = loadSmoothRules());
+  const cs = (b.market && m?.ready) ? computeCrowdSentiment(b, m) : (b.crowdSentiment || {});
+  const q = b.quote || {}, rem = remainingSec(b), winOk = rem != null && rem >= 120 && rem <= 870;
+  const sideChecks = (side) => {
+    const isUp = side === 'UP', sm = Number(isUp ? cs.upSmoothPct : cs.downSmoothPct), ed = Number(isUp ? cs.upEdgePct : cs.downEdgePct);
+    const ask = Number(isUp ? q.upAsk : q.downAsk), bid = Number(isUp ? q.upBid : q.downBid);
+    const spr = (Number.isFinite(ask) && Number.isFinite(bid)) ? (ask - bid) : null, buyMin = isUp ? sr.upBuyMin : sr.downBuyMin;
+    const checks = [
+      { label: `${side} SmoothScore ≥ ${buyMin.toFixed(1)}%`, pass: Number.isFinite(sm) && sm >= buyMin, val: Number.isFinite(sm) ? `${sm.toFixed(1)}%` : '--' },
+      { label: `${side} Net Edge ≥ ${sr.minEdgePct >= 0 ? '+' : ''}${sr.minEdgePct.toFixed(1)}%`, pass: Number.isFinite(ed) && ed >= sr.minEdgePct, val: Number.isFinite(ed) ? `${ed >= 0 ? '+' : ''}${ed.toFixed(1)}%` : '--' },
+      { label: `${side} 3s Velocity Aligned`, pass: isUp ? Number(m?.binanceVel3s||0) >= 1.5 : Number(m?.binanceVel3s||0) <= -1.5, val: Number.isFinite(Number(m?.binanceVel3s)) ? `${Number(m.binanceVel3s)>=0?'+':''}${Number(m.binanceVel3s).toFixed(1)}` : '--' },
+      { label: `${side} Ask (${sr.minAsk}¢-${sr.maxAsk}¢)`, pass: Number.isFinite(ask) && ask >= sr.minAsk && ask <= sr.maxAsk, val: Number.isFinite(ask) ? `${ask}¢` : '--' },
+      { label: `${side} Spread ≤ ${sr.maxSpread}¢`, pass: spr != null && spr <= sr.maxSpread, val: spr != null ? `${spr}¢` : '--' },
+      { label: 'Active Window (2m-14.5m)', pass: winOk, val: rem != null ? `${rem}s` : '--' }
+    ];
+    return { side, allPass: checks.every(c => c.pass), checks };
+  };
+  let exitChecks = [];
+  if (b.open && b.open.count > 0) {
+    const oSide = b.open.side === 'yes' ? 'UP' : 'DOWN', curSm = Number(oSide === 'UP' ? cs.upSmoothPct : cs.downSmoothPct);
+    const sellFloor = oSide === 'UP' ? sr.upSellMax : sr.downSellMax, pk = Number.isFinite(b.open.peakSmoothPct) ? b.open.peakSmoothPct : curSm;
+    const drop = (Number.isFinite(pk) && Number.isFinite(curSm)) ? (pk - curSm) : 0;
+    exitChecks = [
+      { label: `${oSide} SmoothScore ≥ ${sellFloor.toFixed(1)}%`, pass: !Number.isFinite(curSm) || curSm >= sellFloor, val: Number.isFinite(curSm) ? `${curSm.toFixed(1)}%` : '--' },
+      { label: `Peak Drop < ${sr.peakDropPct.toFixed(1)}%`, pass: drop < sr.peakDropPct, val: `-${Math.max(0, drop).toFixed(1)}%` }
+    ];
+  }
+  return { rules: sr, up: sideChecks('UP'), down: sideChecks('DOWN'), exitChecks };
+}
+
 function contrarianScalpSide(b,m){
   if(b.settings.contrarianScalpEnabled!==true||!b.market||!b.quote||!m?.ready)return null;
   const rem=remainingSec(b);
@@ -1415,17 +1487,59 @@ function crowdLeadEntrySide(b,m){
   if(rem==null||rem<180||rem>840)return null;
   const cs=computeCrowdSentiment(b,m);
   const vel3=Number(m.binanceVel3s||0);
+  const nowTs=Date.now();
+  if(!b._crowdHold||b._crowdHold.ticker!==b.market.ticker){
+    b._crowdHold={ticker:b.market.ticker,upSince:null,downSince:null,reason:''};
+  }
+  b._crowdHold.upSince=cs.upPct>=60?(b._crowdHold.upSince||nowTs):null;
+  b._crowdHold.downSince=cs.downPct>=60?(b._crowdHold.downSince||nowTs):null;
+  const upHoldMs=b._crowdHold.upSince?(nowTs-b._crowdHold.upSince):0;
+  const dnHoldMs=b._crowdHold.downSince?(nowTs-b._crowdHold.downSince):0;
+  if(Number.isFinite(cs.upSmoothPct)&&cs.upSmoothPct>=60.0&&vel3>=0.4&&(!Number.isFinite(cs.upEdgePct)||cs.upEdgePct>=2.0)){
+    const ask=Number(b.quote.upAsk),bid=Number(b.quote.upBid);
+    if(Number.isFinite(ask)&&ask>=48&&ask<=62&&(ask-bid)<=2){
+      b._crowdHold.reason=`Smooth Crowd+Edge Score (UP ${cs.upSmoothPct}% >= 60% @ ${ask}¢, edge ${cs.upEdgePct>=0?'+':''}${cs.upEdgePct}%)`;
+      return 'UP';
+    }
+  }
+  if(Number.isFinite(cs.downSmoothPct)&&cs.downSmoothPct>=60.0&&vel3<=-0.4&&(!Number.isFinite(cs.downEdgePct)||cs.downEdgePct>=2.0)){
+    const ask=Number(b.quote.downAsk),bid=Number(b.quote.downBid);
+    if(Number.isFinite(ask)&&ask>=48&&ask<=62&&(ask-bid)<=2){
+      b._crowdHold.reason=`Smooth Crowd+Edge Score (DOWN ${cs.downSmoothPct}% >= 60% @ ${ask}¢, edge ${cs.downEdgePct>=0?'+':''}${cs.downEdgePct}%)`;
+      return 'DOWN';
+    }
+  }
+  if(upHoldMs>=4000&&vel3>=0.5&&(!Number.isFinite(cs.upEdgePct)||cs.upEdgePct>=2.0)){
+    const ask=Number(b.quote.upAsk),bid=Number(b.quote.upBid);
+    if(Number.isFinite(ask)&&ask>=48&&ask<=62&&(ask-bid)<=2){
+      b._crowdHold.reason=`Sustained Crowd Follower (UP ${cs.upPct}% held ${(upHoldMs/1000).toFixed(1)}s @ ${ask}¢, edge ${cs.upEdgePct>=0?'+':''}${cs.upEdgePct}%)`;
+      return 'UP';
+    }
+  }
+  if(dnHoldMs>=4000&&vel3<=-0.5&&(!Number.isFinite(cs.downEdgePct)||cs.downEdgePct>=2.0)){
+    const ask=Number(b.quote.downAsk),bid=Number(b.quote.downBid);
+    if(Number.isFinite(ask)&&ask>=48&&ask<=62&&(ask-bid)<=2){
+      b._crowdHold.reason=`Sustained Crowd Follower (DOWN ${cs.downPct}% held ${(dnHoldMs/1000).toFixed(1)}s @ ${ask}¢, edge ${cs.downEdgePct>=0?'+':''}${cs.downEdgePct}%)`;
+      return 'DOWN';
+    }
+  }
   if(cs.upPct>=74&&(cs.upPct-cs.btnUpPct)>=18&&vel3>=1.2){
     const ask=Number(b.quote.upAsk),bid=Number(b.quote.upBid);
-    if(Number.isFinite(ask)&&ask>=42&&ask<=56&&(ask-bid)<=2)return 'UP';
+    if(Number.isFinite(ask)&&ask>=42&&ask<=56&&(ask-bid)<=2){b._crowdHold.reason='';return 'UP';}
   }
   if(cs.downPct>=74&&(cs.downPct-cs.btnDownPct)>=18&&vel3<=-1.2){
     const ask=Number(b.quote.downAsk),bid=Number(b.quote.downBid);
-    if(Number.isFinite(ask)&&ask>=42&&ask<=56&&(ask-bid)<=2)return 'DOWN';
+    if(Number.isFinite(ask)&&ask>=42&&ask<=56&&(ask-bid)<=2){b._crowdHold.reason='';return 'DOWN';}
   }
   return null;
 }
 function automaticBuySignal(b,m,side){
+  const _srEval=evaluateSmoothMatrix(b,m), _sr=_srEval.rules, _isPure=_sr.mode==='pure'||b.settings?.smoothPureMode===true||/SmoothScore Pure/i.test(b.activeProfile?.name||''), _sideRes=side==='UP'?_srEval.up:_srEval.down;
+  if(_isPure){
+    if(!_sideRes.allPass){const _bad=_sideRes.checks.find(c=>!c.pass);return {passed:false,side,reason:`SmoothScore Pure: ${_bad?_bad.label+' ('+_bad.val+')':'Waiting'}.`};}
+    return {passed:true,side,reason:`SmoothScore Pure Entry (${side} @ ${Number(side==='UP'?b.quote.upAsk:b.quote.downAsk)}¢, all 5 checks PASS)`};
+  }
+  if(_sideRes.allPass)return {passed:true,side,reason:`SmoothScore+Edge Combined Entry (${side} @ ${Number(side==='UP'?b.quote.upAsk:b.quote.downAsk)}¢, all 5 checks PASS)`};
   if(lateRideSide(b,m)===side){
     const ask=side==='UP'?b.quote.upAsk:b.quote.downAsk;
     return {passed:true,side,reason:`Late-Window 1:50 Settlement Ride (${remainingSec(b)}s left, ${m.nowDiff>=0?'+':''}${m.nowDiff.toFixed(0)} lead @ ${ask}¢ -> hold to 100¢)`};
@@ -1435,7 +1549,7 @@ function automaticBuySignal(b,m,side){
     const ask=side==='UP'?b.quote.upAsk:b.quote.downAsk;
     const cPct=side==='UP'?cs.upPct:cs.downPct;
     const bPct=side==='UP'?cs.btnUpPct:cs.btnDownPct;
-    return {passed:true,side,reason:`Crowd Lead-Lag Early Entry (${cPct}% flow vs ${bPct}% button @ ${ask}¢)`};
+    return {passed:true,side,reason:b._crowdHold?.reason||`Crowd Lead-Lag Early Entry (${cPct}% flow vs ${bPct}% button @ ${ask}¢)`};
   }
   if(contrarianScalpSide(b,m)===side){
     const ask=side==='UP'?b.quote.upAsk:b.quote.downAsk;
@@ -1448,6 +1562,13 @@ function automaticBuySignal(b,m,side){
   const base=b.settings.nowEntry?.enabled?nowEntrySignal(b,m,side,true):
     Buy.evaluate(b.settings,b.quote,m,side);
   if(!base.passed)return base;
+  if(b.settings.crowdFilterEnabled!==false){
+    const _csEdge=computeCrowdSentiment(b,m);
+    const _sEdge=side==='UP'?_csEdge.upEdgePct:_csEdge.downEdgePct;
+    if(Number.isFinite(_sEdge)&&_sEdge<2.5){
+      return {passed:false,side,reason:`Spread/fee edge too thin for ${side} (${_sEdge>=0?'+':''}${_sEdge.toFixed(1)}% net edge; need >= +2.5%).`};
+    }
+  }
   const cm=contractMomentumCheck(b,side);
   if(!cm.passed)return {...base,passed:false,reason:cm.reason};
   return base;
@@ -1869,7 +1990,14 @@ function updateExitDecision(b,m,side,now){
   const peakProf=Number(b.open.profitTrail?.best||0);
   const dynSafety=peakProf>=1.0?{...b.settings.safety,upProfitTrailPullback:0.15,downProfitTrailPullback:0.15}:b.settings.safety;
   const markNow=Safety.mark(b.open,b.quote,b.market,b.settings.mode,now,feeFor);
-  const curNet=Number(markNow?.pnl);
+  let curNet=Number(markNow?.pnl);
+  if(!Number.isFinite(curNet)&&b.open&&b.open.count>0&&b.quote){
+    const _fbAsk=Number(side==='UP'?b.quote.upAsk:b.quote.downAsk);
+    if(Number.isFinite(_fbAsk)&&_fbAsk>0){
+      const _fbBid=Math.max(0.01,(_fbAsk-1)/100);
+      curNet=(_fbBid-Number(b.open.avg||0))*b.open.count-feeFor(b.open.count,_fbBid);
+    }
+  }
   const holdSec=b.open?.startedAt?(Date.now()-b.open.startedAt)/1000:0;
   if(Number.isFinite(curNet)){
     b.open.peakNet=Math.max(Number(b.open.peakNet||0),curNet);
@@ -1917,12 +2045,31 @@ function updateExitDecision(b,m,side,now){
       bounceBailReason=`Slope bail (${side}): net ${curNet.toFixed(2)} with adverse 3s spot velocity (${vel3B.toFixed(1)}).`;
     }
   }
-  const isContrarian=Number(b.open?.avg||1)<=0.45;
+  const isContrarian=(b.smoothRules?.mode!=='pure')&&Number(b.open?.avg||1)<=0.45;
   const contrarianProfitHit=isContrarian&&Number.isFinite(curNet)&&curNet>=2.25;
   const contrarianStopHit=isContrarian&&Number.isFinite(curNet)&&curNet<=-1.05;
   // Ball-Follower Moving Barrier (tracks $10 default behind peak Now; 1.0s collision confirmation)
-  let ballBarrierHit=false,ballBarrierReason='';
-  const ballDist=Number.isFinite(Number(b.settings?.ballBarrierDollars))?Number(b.settings.ballBarrierDollars):14;
+  let ballBarrierHit=false,ballBarrierReason='',crowdDropTighten=false;
+  if(b.running&&b.open&&m?.ready){
+    const _csNow=computeCrowdSentiment(b,m);
+    const _rawC=side==='UP'?_csNow.upPct:_csNow.downPct;const _smC=side==='UP'?_csNow.upSmoothPct:_csNow.downSmoothPct;const _sideCrowd=Number.isFinite(_smC)?_smC:_rawC;
+    if(Number.isFinite(_sideCrowd)){
+      b.open.peakCrowdPct=Number.isFinite(b.open.peakCrowdPct)?Math.max(b.open.peakCrowdPct,_sideCrowd):_sideCrowd;
+      const _crowdDrop=b.open.peakCrowdPct-_sideCrowd;
+      if(_crowdDrop>=8||_sideCrowd<52){
+        b.open.crowdDropSince=b.open.crowdDropSince||Date.now();
+        if((Date.now()-b.open.crowdDropSince)>=1500){
+          crowdDropTighten=true;
+          if(Number.isFinite(curNet)&&curNet>=0.25){
+            ballBarrierHit=true;
+            ballBarrierReason=`Crowd-drop profit lock (${side}): crowd fell ${b.open.peakCrowdPct}% -> ${_sideCrowd}% for 1.5s at +$${curNet.toFixed(2)} net.`;
+          }
+        }
+      }else{b.open.crowdDropSince=null;}
+    }
+  }
+  const _baseBallDist=Number.isFinite(Number(b.settings?.ballBarrierDollars))?Number(b.settings.ballBarrierDollars):14;
+  const ballDist=crowdDropTighten?Math.min(_baseBallDist,7):_baseBallDist;
   if(b.running&&b.open&&ballDist>0&&m?.ready&&Number.isFinite(m.nowDiff)){
     if(!Number.isFinite(b.open.ballEntryNow))b.open.ballEntryNow=m.nowDiff;
     let breached=false,movedFav=0;
@@ -1939,14 +2086,27 @@ function updateExitDecision(b,m,side,now){
     }
     if(breached&&holdSec>=2){
       b.open.ballBreachSince=b.open.ballBreachSince||Date.now();
-      if((Date.now()-b.open.ballBreachSince)>=600){
+      if((Date.now()-b.open.ballBreachSince)>=1500){
         ballBarrierHit=true;
-        ballBarrierReason='$'+ballDist+' ball-follower barrier ('+side+'): 0.6s barrier breach confirmed ($'+b.open.ballBestNow.toFixed(2)+' -> $'+m.nowDiff.toFixed(2)+') at '+(Number.isFinite(curNet)?((curNet>=0?'+$':'-$')+Math.abs(curNet).toFixed(2)):'mark')+' net.';
+        ballBarrierReason='$'+ballDist+' ball-follower barrier ('+side+'): 1.5s barrier breach confirmed ($'+b.open.ballBestNow.toFixed(2)+' -> $'+m.nowDiff.toFixed(2)+') at '+(Number.isFinite(curNet)?((curNet>=0?'+$':'-$')+Math.abs(curNet).toFixed(2)):'mark')+' net.';
       }
     }else{b.open.ballBreachSince=null;}
   }
+  let smoothPureExitHit=false,smoothPureExitReason='';
+  const _srEx=b.smoothRules||(b.smoothRules=loadSmoothRules());
+  if(b.running&&b.open&&m?.ready){
+    const _csP=computeCrowdSentiment(b,m), _curSm=side==='UP'?_csP.upSmoothPct:_csP.downSmoothPct, _sellFloor=side==='UP'?_srEx.upSellMax:_srEx.downSellMax;
+    if(Number.isFinite(_curSm)){
+      b.open.peakSmoothPct=Number.isFinite(b.open.peakSmoothPct)?Math.max(b.open.peakSmoothPct,_curSm):_curSm;
+      if(((b.open.peakSmoothPct-_curSm)>=_srEx.peakDropPct||_curSm<_sellFloor)&&holdSec>=1.5){
+        b.open.smoothDropSince=b.open.smoothDropSince||Date.now();
+        if((Date.now()-b.open.smoothDropSince)>=(_srEx.confirmSec*1000)){smoothPureExitHit=true;smoothPureExitReason=`SmoothScore Exit (${side}): S:${b.open.peakSmoothPct.toFixed(1)}% -> S:${_curSm.toFixed(1)}% (${_srEx.confirmSec.toFixed(1)}s) at ${Number.isFinite(curNet)?((curNet>=0?'+$':'-$')+Math.abs(curNet).toFixed(2)):'mark'} net.`;}
+      }else{b.open.smoothDropSince=null;}
+    }
+  }
   const peakFloorHit=Number(b.open?.peakNet||0)>=0.55&&curNet<=(Number(b.open?.peakNet)*0.50);
-  if((loss.action==='SELL'&&holdSec>=2.5)||peakFloorHit||lateEmergencyUnwind||bounceBailHit||ballBarrierHit||contrarianStopHit||(Number.isFinite(curNet)&&curNet<=-1.45)){
+  if(smoothPureExitHit){d.action='SELL';d.reason=smoothPureExitReason;d.exitKind='smooth-score';return d;}
+  if((loss.action==='SELL'&&holdSec>=2.5)||hardFloorHit||peakFloorHit||lateEmergencyUnwind||bounceBailHit||ballBarrierHit||contrarianStopHit||(Number.isFinite(curNet)&&curNet<=-1.35)){
     if(contrarianStopHit){d.action='SELL';d.reason=`Contrarian tight stop (${curNet.toFixed(2)} net): snap-back failed.`;d.exitKind='contract-loss';}else{
     d.action='SELL';d.reason=ballBarrierHit?ballBarrierReason:(bounceBailHit?bounceBailReason:(lateEmergencyUnwind?`Final-minute lead drop unwind (${m.nowDiff.toFixed(0)} USD).`:(peakFloorHit?`Peak profit floor locked (+${curNet.toFixed(2)} net after +${Number(b.open?.peakNet||0).toFixed(2)} peak).`:loss.reason)));d.exitKind=ballBarrierHit?'ball-barrier':(bounceBailHit?'bounce-bail':'contract-loss');}
   }else if(contrarianProfitHit){
@@ -2284,7 +2444,12 @@ async function step(b) {
         side = hits[0];
       } else {
         if (!metrics.ready) break;
-        const hits = ['UP','DOWN'].filter(dir => automaticBuySignal(b, metrics, dir).passed&&b.safetyEntries[dir]?.passed);
+        const hits = ['UP','DOWN'].filter(dir => {
+          const sig = automaticBuySignal(b, metrics, dir);
+          if (!sig.passed) return false;
+          if (/SmoothScore/.test(sig.reason || '')) return true;
+          return !!b.safetyEntries[dir]?.passed;
+        });
         if (!hits.length) break;
         side = hits[0];
       }
@@ -2294,7 +2459,8 @@ async function step(b) {
       }
       // Apply after the pre-existing side selection. Chop never resolves a
       // two-side ambiguity or switches the bot to the other side.
-      if(!chopBuyDecision(b,side,Date.now(),true).allowed)break;
+      const _sigChk = automaticBuySignal(b, metrics, side);
+      if(!/SmoothScore/.test(_sigChk.reason || '') && !chopBuyDecision(b,side,Date.now(),true).allowed)break;
       addLog(b, `${side} ${s.nowEntry?.enabled?'checked low/high entry conditions met':s.entryMethod === 'spread' ? 'spread signal confirmed' : 'contract price + signed Now triggered'} at ${side === 'UP' ? up : down}¢. Placing ${side} order`, 'accent');
       b.phase = 'BUYING';
       const ok = await buyWithRetry(b, side);
@@ -2426,6 +2592,7 @@ function publicState(b) {
     whaleAlert: activeWhaleAlert,
     crowdSentiment: (b.market ? computeCrowdSentiment(b, marketFeed(b).snapshot(b.market.strike, b.quote?.ts)) : b.crowdSentiment) || { upPct: 50, downPct: 50, btnUpPct: 50, btnDownPct: 50, avgUpPct: 50, avgDownPct: 50 },
     fairValue: fvSnap,
+    smoothMatrix: evaluateSmoothMatrix(b, marketFeed(b).snapshot(b.market?.strike, b.quote?.ts)),
     settings: b.settings,
     hasKey: !!b.creds,
     keyEnv: b.creds?.env || null,
@@ -2716,6 +2883,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (url.pathname === '/api/smooth-rules' && req.method === 'POST') { const body = await readBody(req); b.smoothRules = saveSmoothRules(body); return send(res, 200, { ok: true, smoothRules: b.smoothRules }); }
     if (url.pathname === '/api/bounce-bail' && req.method === 'POST') {
       const cur = b.settings.safety?.bounceBailEnabled !== false;
       b.settings.safety = { ...(b.settings.safety || {}), bounceBailEnabled: !cur };
