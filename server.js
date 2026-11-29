@@ -937,7 +937,7 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
     client_order_id: crypto.randomUUID(),
     side: bookSide,
     count: String(count),
-    price: _adjYes,
+    price: bookSide === 'no' ? Math.max(1, Math.min(99, 100 - _adjYes)) : _adjYes,
     time_in_force: useMaker ? 'good_till_canceled' : 'immediate_or_cancel',
     ...(useMaker ? { post_only: true } : { self_trade_prevention_type: 'taker_at_cross' }),
   };
@@ -952,7 +952,9 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
     throw new Error('Entry window or fresh quote expired before submission. No buy sent.');
   }
   if (requirePriceSignal) {
-    const signal = automaticBuySignal(b,marketFeed(b).snapshot(b.market?.strike, q.ts),side);
+    const _plk = b._smoothInstantLock;
+    const _plkOk = _plk && _plk.side === side && _plk.ticker === b.market?.ticker && (Date.now() - _plk.ts) <= 3000;
+    const signal = _plkOk ? { passed: true, side, reason: 'SmoothScore Instant Lock' } : automaticBuySignal(b,marketFeed(b).snapshot(b.market?.strike, q.ts),side);
     if (!signal.passed) throw entrySignalChanged(`Automatic buy blocked before submission: ${signal.reason}`);
   }
   if(action==='buy')checkBuySafety(b,side,count,b.phase!=='MANUAL'||s.nowEntry?.enabled);
@@ -1414,14 +1416,14 @@ function computeCrowdSentiment(b,m){
   const upEdgePct = calcEdge(upPct, Number(q?.upAsk), Number(q?.upBid), 'yes');
   const downEdgePct = calcEdge(downPct, Number(q?.downAsk), Number(q?.downBid), 'no');
   const normVel = Number.isFinite(vel) ? Math.max(-1, Math.min(1, vel / 6)) : 0;
-  const rawUp = Math.max(0, Math.min(100, upPct + (Number.isFinite(upEdgePct) ? 1.5 * upEdgePct : 0) + (8.5 * normVel)));
-  const rawDn = Math.max(0, Math.min(100, downPct + (Number.isFinite(downEdgePct) ? 1.5 * downEdgePct : 0) - (8.5 * normVel)));
+  const rawUp = Math.max(0, Math.min(100, upPct + (Number.isFinite(upEdgePct) ? 1.5 * upEdgePct : 0) + (12.0 * normVel)));
+  const rawDn = Math.max(0, Math.min(100, downPct + (Number.isFinite(downEdgePct) ? 1.5 * downEdgePct : 0) - (12.0 * normVel)));
   const tkr = b?.market?.ticker || 'none';
   if (!b._smoothScore || b._smoothScore.ticker !== tkr) {
     b._smoothScore = { ticker: tkr, up: rawUp, down: rawDn, upSlow: rawUp, downSlow: rawDn };
   } else {
-    b._smoothScore.up = b._smoothScore.up + 0.65 * (rawUp - b._smoothScore.up);
-    b._smoothScore.down = b._smoothScore.down + 0.65 * (rawDn - b._smoothScore.down);
+    b._smoothScore.up = b._smoothScore.up + 0.85 * (rawUp - b._smoothScore.up);
+    b._smoothScore.down = b._smoothScore.down + 0.85 * (rawDn - b._smoothScore.down);
     b._smoothScore.upSlow = (b._smoothScore.upSlow ?? rawUp) + 0.18 * (rawUp - (b._smoothScore.upSlow ?? rawUp));
     b._smoothScore.downSlow = (b._smoothScore.downSlow ?? rawDn) + 0.18 * (rawDn - (b._smoothScore.downSlow ?? rawDn));
   }
@@ -2111,7 +2113,7 @@ function updateExitDecision(b,m,side,now){
   }
   const _baseBallDist=Number.isFinite(Number(b.settings?.ballBarrierDollars))?Number(b.settings.ballBarrierDollars):14;
   const _pkProf=Number(b.open?.peakNet||0);
-  const _tierDist=_pkProf>=1.10?Math.min(_baseBallDist,6):((_pkProf>=0.85||crowdDropTighten)?Math.min(_baseBallDist,9):_baseBallDist);
+  const _tierDist=_pkProf>=1.25?Math.min(_baseBallDist,6):(_pkProf>=0.95?Math.min(_baseBallDist,9):_baseBallDist);
   const ballDist=_tierDist;
   if(b.running&&b.open&&ballDist>0&&m?.ready&&Number.isFinite(m.nowDiff)){
     if(!Number.isFinite(b.open.ballEntryNow))b.open.ballEntryNow=m.nowDiff;
