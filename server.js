@@ -2136,7 +2136,8 @@ function updateExitDecision(b,m,side,now){
   }
   const _baseBallDist=18;
   const _pkProf=Number(b.open?.peakNet||0);
-  const _tierDist=_pkProf>=3.20?5:(_pkProf>=2.00?7:(_pkProf>=1.20?10:_baseBallDist));
+  const _entryFavMove=(side==='UP'?(Number(b.open?.ballBestNow??m?.nowDiff)-Number(b.open?.ballEntryNow??m?.nowDiff)):(Number(b.open?.ballEntryNow??m?.nowDiff)-Number(b.open?.ballBestNow??m?.nowDiff)))||0;
+  const _tierDist=(_pkProf>=3.20||_entryFavMove>=45)?5:((_pkProf>=2.00||_entryFavMove>=32)?7:((_pkProf>=1.20||_entryFavMove>=22)?9:_baseBallDist));
   const ballDist=_tierDist;
   if(!(b.running&&b.open&&ballDist>0&&m?.ready&&Number.isFinite(m.nowDiff))){if(b.open)b.open.ballBreachSince=null;}
   if(b.running&&b.open&&ballDist>0&&m?.ready&&Number.isFinite(m.nowDiff)){
