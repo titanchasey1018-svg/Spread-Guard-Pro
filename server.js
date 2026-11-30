@@ -1755,8 +1755,7 @@ async function buyWithRetry(b, side) {
   for (let i = 1; i <= 4; i++) {
     if (!b.running && b.phase !== 'MANUAL') return false;
     try {
-      if(s.mode==='paper'&&b.running&&b.paperMarketPair.markets.at(0)?.ticker!==b.market.ticker){if(PaperPair.observe(b.paperMarketPair,b.market,now))persist();}
-  await refreshQuote(b);
+      await refreshQuote(b);
       await refreshPosition(b, true);
       if (!b.running && b.phase !== 'MANUAL') return false;
       // Never send a second buy when an earlier response/position is ambiguous.
@@ -2513,6 +2512,9 @@ async function step(b) {
       await settleLedger(b);
     }
     return;
+  }
+  if(s.mode==='paper'&&b.running&&b.paperMarketPair.markets[0]?.ticker!==b.market.ticker){
+    if(PaperPair.observe(b.paperMarketPair,b.market,Date.now()))persist();
   }
   await refreshQuote(b);
   if(s.rules.upVolumeEnabled||s.rules.downVolumeEnabled)
