@@ -2029,7 +2029,12 @@ function candleMark(b,now){
   return Safety.mark(b.open,q,b.market,b.settings.mode,now,feeFor);
 }
 
+function isPureWorkProfile(b) {
+  const nm = String(Profiles.active(b, defaultsFor(b))?.name || '').trim().toLowerCase();
+  return nm.startsWith('work 2') && !nm.includes('hybrid') && !nm.includes('full stack');
+}
 function evaluateTwoMinuteWarningEntry(b, metrics, q) {
+  if (isPureWorkProfile(b)) return null;
   const cfg = b.settings?.twoMinuteWarning;
   if (!cfg?.enabled) return null;
   const closeMs = Number(b.market?.closeTime);
@@ -2158,7 +2163,7 @@ function updateExitDecision(b,m,side,now){
   const lateEmergencyUnwind=remExitSec<=60&&Number.isFinite(m.nowDiff)&&((side==='UP'&&m.nowDiff<35)||(side==='DOWN'&&m.nowDiff>-35))&&Number.isFinite(curNet)&&curNet<-0.50;
   const hardFloorHit=Number.isFinite(b.open?.hardFloor)&&Number.isFinite(curNet)&&curNet<=b.open.hardFloor;
   const halfSecStallHit=b.open?.stallSince&&(Date.now()-b.open.stallSince)>=500;
-  const deadMoneyHit=holdSec>=75&&remExitSec>180&&Number(b.open?.peakNet||0)<0.40&&Number.isFinite(curNet)&&curNet<=-0.40;
+  let deadMoneyHit=holdSec>=75&&remExitSec>180&&Number(b.open?.peakNet||0)<0.40&&Number.isFinite(curNet)&&curNet<=-0.40;
   // Toggleable Bounce Bail (Failed-Bounce & Slope Bail)
   let bounceBailHit=false,bounceBailReason='';
   const bounceOn=b.settings.safety?.bounceBailEnabled!==false;
@@ -2264,7 +2269,13 @@ function updateExitDecision(b,m,side,now){
   const _realDip2=_spotDrop2>=4&&Number.isFinite(curNet)&&(Number(b.open?.peakNet||0)-curNet)>=0.40;
   const peakFloorHit=_msFloor!==null&&_hasRealBid&&_realDip2&&curNet<=_msFloor;
   if(smoothPureExitHit){d.action='SELL';d.reason=smoothPureExitReason;d.exitKind='smooth-score';return d;}
-  if((loss.action==='SELL'&&holdSec>=2.5&&b.smoothRules?.mode!=='pure')||smoothPureExitHit||hardFloorHit||peakFloorHit||lateEmergencyUnwind||bounceBailHit||ballBarrierHit||contrarianStopHit||(Number.isFinite(curNet)&&((holdSec>=35&&curNet<=-1.35)||curNet<=-1.85))){
+  const _pureWork = isPureWorkProfile(b);
+  if (_pureWork) {
+    deadMoneyHit = false; bounceBailHit = false; ballBarrierHit = false;
+    hardFloorHit = false; peakFloorHit = false; lateEmergencyUnwind = false;
+    contrarianStopHit = false; halfSecStallHit = false;
+  }
+  if((loss.action==='SELL'&&holdSec>=2.5&&b.smoothRules?.mode!=='pure')||smoothPureExitHit||hardFloorHit||peakFloorHit||lateEmergencyUnwind||bounceBailHit||ballBarrierHit||contrarianStopHit||(!_pureWork&&Number.isFinite(curNet)&&((holdSec>=35&&curNet<=-1.35)||curNet<=-1.85))){
     if(contrarianStopHit){d.action='SELL';d.reason=`Contrarian tight stop (${curNet.toFixed(2)} net): snap-back failed.`;d.exitKind='contract-loss';}else{
     d.action='SELL';d.reason=ballBarrierHit?ballBarrierReason:(bounceBailHit?bounceBailReason:(lateEmergencyUnwind?`Final-minute lead drop unwind (${m.nowDiff.toFixed(0)} USD).`:(peakFloorHit?`Milestone lock line (${side}): second crossing at +${curNet.toFixed(2)} net after +${Number(b.open?.peakNet||0).toFixed(2)} peak.`:loss.reason)));d.exitKind=ballBarrierHit?'ball-barrier':(bounceBailHit?'bounce-bail':'contract-loss');}
   }else if(contrarianProfitHit){
