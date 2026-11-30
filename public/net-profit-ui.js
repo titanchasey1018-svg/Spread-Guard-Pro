@@ -28,7 +28,7 @@
       $('netProfitAvailability').textContent=!on?(mode==='demo'?'Available in Paper and as saved settings in Live only.':
         'The connected backend does not provide this exit.'):
         mode==='live'?'Live execution enabled: submits IOC limit orders at or above your net profit target after modeled taker fees.':
-          'Paper only: sells are simulated. This exit deducts modeled taker fees; existing Paper buys remain fee-free.';
+          'Paper only: buys and sells are simulated. The target includes the recorded buy fee and modeled sell fees.';
       for(const k of E.KEYS)field(k).disabled=locked;
       $('netProfitSaveState').textContent=offline?'Offline. Saved settings cannot be updated.':
         conflict?'Saved settings changed elsewhere. Reload before applying.':

@@ -18,7 +18,9 @@ function makeBot(asset){
   return getCoinBot(root,asset);
 }
 
-async function position(t,{asset='BTC',side='UP',entry=50,bid='0.5430',rows=[level(bid)],enabled=true}={}){
+// Ten 50¢ contracts cost $5.18 including the buy fee. At a 5% target,
+// 56.19¢ is exactly enough: $5.619 gross minus $0.18 sell fee = $5.439.
+async function position(t,{asset='BTC',side='UP',entry=50,bid='0.5619',rows=[level(bid)],enabled=true}={}){
   let clock=Date.now();
   t.mock.method(Date,'now',()=>clock);
   const b=makeBot(asset),ticker=assets[asset].series+'-SYNTHETIC',requests=[];
@@ -106,8 +108,8 @@ for(const [asset,side] of Object.keys(assets).flatMap(a=>['UP','DOWN'].map(s=>[a
     assert.equal(b.guardDecision.exitKind,'net-profit');
     assert.equal(b.paper.pos,0);assert.equal(b.open,null);assert.equal(b.phase,'WAIT_NEXT');
     assert.equal(b.history.length,1);assert.equal(b.history[0].how,'Sell at Net Profit %');
-    assert.equal(b.history[0].fees,.18);almost(b.history[0].pnl,.25);almost(b.paper.pnl,.25);
-    almost(b.paper.cash,1000.25);
+    assert.equal(b.history[0].fees,.36);almost(b.history[0].pnl,.26);almost(b.paper.pnl,.259);
+    almost(b.paper.cash,1000.259);
     assert.equal(b.history[0].exitAudit.submissionCount,1);
     assert.equal(b.history[0].exitAudit.events.find(e=>e.type==='submission').exitKind,'net-profit');
     await tick();
@@ -126,17 +128,17 @@ test('opposite switch, other mode and other coin cannot enable the held side',as
 
 test('fresh depth walks bid levels, uses only the requested quantity and rounds fees conservatively',async t=>{
   const {b,tick}=await position(t,{asset:'SOL',side:'DOWN',bid:'0.6000',
-    rows:[level('0.5400',9),level('0.6000',2)]});
+    rows:[level('0.5600',9),level('0.6000',2)]});
   await tick();await tick();
   assert.equal(b.open,null);
   assert.equal(b.history[0].count,10);
-  almost(b.history[0].exit,.552);
-  almost(b.history[0].fees,.18);
-  almost(b.paper.pnl,.34);
+  almost(b.history[0].exit,.568);
+  almost(b.history[0].fees,.36);
+  almost(b.paper.pnl,.32);
 });
 
 test('below target even if quote was higher before fees; asks and last cannot trigger',async t=>{
-  const {b,requests,tick}=await position(t,{asset:'ETH',bid:'0.5429'});
+  const {b,requests,tick}=await position(t,{asset:'ETH',bid:'0.5618'});
   await tick();await tick();
   assert.equal(b.paper.pos,10);assert.deepEqual(requests,['quote','depth','quote']);
 });
@@ -162,10 +164,10 @@ for(const [label,setup] of [
   ['depth request too old',({state})=>{state.depthDelay=3100;}],
   ['stored depth older than freshness limit',({state})=>{state.afterFirst=3100;}],
   ['unavailable depth',({state})=>{state.depthError=true;}],
-  ['insufficient depth',({state})=>{state.rows=[level('0.5430',3)];}],
+  ['insufficient depth',({state})=>{state.rows=[level(state.bid,3)];}],
   ['empty depth',({state})=>{state.rows=[];}],
   ['depth disagrees with market bid',({state})=>{state.rows=[level('0.60')];}],
-  ['worse depth misses the after-fee target',({state})=>{state.rows=[level('0.5430',1),level('0.40',9)];}],
+  ['worse depth misses the after-fee target',({state})=>{state.rows=[level(state.bid,1),level('0.40',9)];}],
 ]){
   test(`fails closed with ${label}`,async t=>{
     const fixture=await position(t);
@@ -176,27 +178,32 @@ for(const [label,setup] of [
   });
 }
 
-test('an existing protective exit wins and executes without profit depth or new fees',async t=>{
-  const {b,requests,tick}=await position(t,{bid:'0.55'});
+test('an eligible protective exit wins over qualifying profit bids without requesting depth',async t=>{
+  const {b,state,requests,tick}=await position(t,{bid:'0.57'});
   b.settings.safety.tradeDollarsEnabled=true;
   b.open.safetyStop={dollars:true};
+  state.advance(3000); // Beyond v241's 2.5s contract-loss hold.
   await tick();
   assert.equal(b.history[0].how,'contract loss protection');
-  assert.equal(b.history[0].fees,0);
+  assert.equal(b.history[0].fees,.36);
   assert.equal(requests.includes('depth'),false);
 });
 
 test('partial legacy fill leaves exact remainder basis; a manual close ignores the new target',async t=>{
   const {b,state,tick}=await position(t,{asset:'SOL',side:'DOWN',bid:'0.58',rows:[level('0.58',6)]});
-  b.running=false;b.phase='MANUAL';b.quote.downBid=35;
+  b.running=false;b.phase='MANUAL';b.quote.downBid=52;
   const partial=await placeOrder(b,'DOWN','sell',4);
   ledgerSell(b,partial._fill,'sold');
   assert.equal(b.open.count,6);assert.equal(b.open.netProfitPaperEntryPrice,.5);
-  assert.equal(b.history[0].completed,false);assert.equal(b.history[0].fees,0);
+  assert.equal(b.history[0].completed,false);assert.equal(b.history[0].fees,.14);
+  almost(b.paper.entryCost,3.108);
+  almost(b.open.avg*b.open.count+b.open.fee,b.paper.entryCost);
   b.running=true;b.phase='MONITOR_EXIT';
   await tick();await tick();
-  assert.equal(b.history[1].count,6);assert.equal(b.history[1].fees,.11);
-  assert.equal(b.history[1].completed,true);almost(b.history[1].pnl,.37);
+  assert.equal(b.history[1].count,6);assert.equal(b.history[1].fees,.22);
+  assert.equal(b.history[1].how,'Sell at Net Profit %');
+  assert.equal(b.history[1].completed,true);almost(b.history[1].pnl,.26);
+  almost(b.paper.cash,1000+b.paper.pnl);almost(b.paper.entryCost,0);
   assert.equal(b.paper.pos,0);
 
   // Existing manual exit path remains available below the target.
@@ -204,7 +211,19 @@ test('partial legacy fill leaves exact remainder basis; a manual close ignores t
   ledgerBuy(b,(await placeOrder(b,'DOWN','buy',10))._fill);
   state.bid='0.40';
   assert.equal(await sellWithRetry(b,'DOWN'),true);
-  assert.equal(b.history[2].how,'sold');assert.equal(b.history[2].fees,0);
+  assert.equal(b.history[2].how,'sold');assert.equal(b.history[2].fees,.35);
+});
+
+test('same Paper position holds one price tick below $1 net and closes at exactly $1',async t=>{
+  const {b,state,tick}=await position(t,{bid:'0.6349'});
+  b.settings.netProfit.paper.upDollars=1;
+  await tick();await tick();
+  assert.equal(b.paper.pos,10);assert.equal(b.history.length,0);
+  state.bid='0.6350';state.rows=[level(state.bid)];state.advance(500);
+  await tick();await tick();
+  assert.equal(b.history.length,1);assert.equal(b.history[0].how,'Sell at Net Profit %');
+  assert.equal(b.history[0].fees,.35);assert.equal(b.history[0].pnl,1);
+  almost(b.paper.cash,1001);almost(b.paper.pnl,1);
 });
 
 test('execution rechecks stale/expired and mismatched quantities; Live route rejects before requests',async t=>{

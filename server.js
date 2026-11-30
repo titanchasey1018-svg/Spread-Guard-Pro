@@ -447,12 +447,11 @@ function ledgerBuy(b, f) {
   const o = b.open, n = o.count + f.filled;
   // Only the Paper execution branch can supply this provenance. Historical
   // positions without it are not backfilled from quotes or an inferred basis.
-  if(b.settings.mode==='paper'&&f.confirmedPaperBuy===true&&o.count===0&&f.fee===0)
+  if(b.settings.mode==='paper'&&f.confirmedPaperBuy===true&&o.count===0&&Number.isFinite(f.fee)&&f.fee>=0)
     o.netProfitPaperEntryPrice=f.px;
   else if(Object.hasOwn(o,'netProfitPaperEntryPrice'))delete o.netProfitPaperEntryPrice;
   o.entryCostTotal=(o.entryCostTotal??o.avg*o.count+o.fee)+f.px*f.filled+f.fee;
   o.avg = (o.avg * o.count + f.px * f.filled) / n; o.count = n; o.fee += f.fee;
-  if(b.market)kickNetProfitBook(b,b.market,o,Date.now());
   persist();
 }
 function ledgerSell(b, f, how) {
@@ -600,7 +599,7 @@ function newBot(id,asset='BTC',root=null) {
   // Never resume real-money automation after a process restart.
   if (saved.wasRunning) addLog(b, 'Restarted safely stopped. Review your position before starting.', 'warn');
   if (process.env.NODE_ENV !== 'test') ensureLoop(b);
-  if (!global._sgWsWakeHooked) { global._sgWsWakeHooked = true; setInterval(() => { if (typeof bots !== 'undefined') for (const x of Object.values(bots || {})) { if (x && x.running && !x.busy && (x.phase === 'MONITOR_ENTRY' || x.phase === 'MONITOR_EXIT')) wakeLoop(x); } }, 60); }
+  if (process.env.NODE_ENV!=='test'&&!global._sgWsWakeHooked) { global._sgWsWakeHooked = true; setInterval(() => { if (typeof bots !== 'undefined') for (const x of Object.values(bots || {})) { if (x && x.running && !x.busy && (x.phase === 'MONITOR_ENTRY' || x.phase === 'MONITOR_EXIT')) wakeLoop(x); } }, 60); }
   return b;
 }
 function getBot(id) { return Object.hasOwn(bots,id) ? bots[id] : newBot(id); }
@@ -784,7 +783,8 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
   let netPlan=null;
   if(isNetProfit){
     // Never let this exit fall through to the normal live/legacy sell path.
-    if(!['paper','live'].includes(s.mode)||action!=='sell'||b.phase!=='SELLING'||
+    if(s.mode!=='paper')throw Error('Net profit execution is Paper-only. No order sent.');
+    if(action!=='sell'||b.phase!=='SELLING'||
       b.guardDecision?.exitKind!=='net-profit'||!b.running)
       throw Error('Net profit execution requires an active selling decision.');
     netPlan=paperNetProfitPlan(b,side,Date.now());
@@ -915,7 +915,12 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
       const token=ExitAudit.submitted(b.open,{now:Date.now(),count,price:fill/100,
         execution:'paper',exitKind:b.phase==='SELLING'?b.guardDecision?.exitKind:'manual'});
       const proceeds = netPlan?netPlan.gross-netPlan.fee:(((fill * count) / 100) - feeFor(count, fill / 100));
-      const pnl = proceeds - (p.avg * count) / 100;
+      // Consume only the sold share of the remaining fee-inclusive Paper cost.
+      // Older positions without entryCost retain their historical average basis.
+      const basis=Number.isFinite(p.entryCost)?p.entryCost:p.avg*p.pos/100;
+      const soldBasis=basis*(count/p.pos);
+      const pnl = proceeds - soldBasis;
+      p.entryCost=basis-soldBasis;
       p.cash += proceeds; p.pnl += pnl; p.trades += 1; if (pnl > 0) p.wins += 1;
       addLog(b, `Paper P&L on close: ${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`, pnl >= 0 ? 'good' : 'bad');
       p.pos -= count;
@@ -1903,20 +1908,19 @@ function kickNetProfitBook(b,market,trade,now){
 }
 function paperNetProfitPlan(b,side,now,seekDepth=false){
   const {market,quote,paper:p}=b,o=ownedTrade(b),s=b.settings;
-  const isLive=s.mode==='live';
-  if(!['paper','live'].includes(s.mode)||!b.running||!o||o.mode!==s.mode||ownedSide(b)!==side)return null;
+  if(s.mode!=='paper'||!b.running||!o||o.mode!==s.mode||ownedSide(b)!==side)return null;
   const config=s.netProfit?.[s.mode],key=side.toLowerCase();
   if(config?.[key+'Enabled']!==true||!matchesMarket(s.asset,market.ticker)||
     !Number.isFinite(market.openTime)||now<market.openTime||
     !Number.isFinite(market.closeTime)||now>=market.closeTime||quote?.ticker!==market.ticker||
     !['open','active'].includes(quote?.status)||!NetProfit.fresh(quote?.requestedAt,now)||
     !NetProfit.fresh(quote?.ts,now)||quote.ts<quote.requestedAt)return null;
-  const entryPrice=isLive?o.avg:o.netProfitPaperEntryPrice;
+  const entryPrice=o.netProfitPaperEntryPrice;
   if(heldSide(b)!==side||Math.abs(b.position)!==o.count||!Number.isFinite(o.avg)||!Number.isFinite(entryPrice))return null;
-  if(!isLive&&(p.ticker!==o.ticker||p.side!==o.side||p.pos!==o.count||o.fee!==0||
-    !Number.isFinite(p.avg)||Math.abs(o.avg-entryPrice)>1e-10||Math.abs(p.avg/100-entryPrice)>1e-10))return null;
+  if(p.ticker!==o.ticker||p.side!==o.side||p.pos!==o.count||!Number.isFinite(o.fee)||o.fee<0||
+    !Number.isFinite(p.avg)||Math.abs(o.avg-entryPrice)>1e-10||Math.abs(p.avg/100-entryPrice)>1e-10)return null;
   const lateScale=(config.lateSessionHalf!==false&&(market.closeTime-now)<=180000)?0.5:1;
-  const entry=NetProfit.basis(o.count,entryPrice,o.fee+(isLive?0.01:0),Math.max(0.01,Number((config[key+'Percent']*lateScale).toFixed(2))),Number(((config[key+'Dollars']||0)*lateScale).toFixed(2)));
+  const entry=NetProfit.basis(o.count,entryPrice,o.fee,Math.max(0.01,Number((config[key+'Percent']*lateScale).toFixed(2))),Number(((config[key+'Dollars']||0)*lateScale).toFixed(2)));
   if(!entry)return null;
   if(seekDepth)kickNetProfitBook(b,market,o,now);
   const bid=quote.netProfitBid?.[key];
@@ -2702,7 +2706,7 @@ async function step(b) {
       if (b.guardDecision?.action === 'SELL') {
         addLog(b, b.guardDecision.exitKind === 'timed-cashout' ? b.guardDecision.reason :
           ['contract-loss','contract-profit','low-high','candle-reversal','candle-wick','now-stall','index-flip','trailing-line','contract-volume','whale-pull','strike-flip','ball-barrier','bounce-bail','smooth-score'].includes(b.guardDecision.exitKind)?b.guardDecision.reason:
-          `${b.guardDecision.exitKind === 'entry-protection' ? 'Entry protection' : b.guardDecision.exitKind === 'staircase' ? 'Staircase' : b.guardDecision.exitKind === 'trailing' ? 'Trailing' : b.guardDecision.exitKind === 'now-only' ? 'Now-only' : 'Selected-rule'} exit ${side}: spread ${metrics.spread.toFixed(2)}, all-target ${metrics.targetDiff.toFixed(2)}, now ${metrics.nowDiff.toFixed(2)}`, 'warn');
+          b.guardDecision.reason||`Selected-rule exit ${side}`, 'warn');
         b.phase = 'SELLING';
         const closed = await sellWithRetry(b, side);
         // A failed/partial close must remain monitored rather than being abandoned.
@@ -2848,7 +2852,7 @@ function publicState(b) {
     features: {coinWorkspaces:true,chopBuyFilter:true,chopBuyCrossings:true,volatilityObservations:true,paperNowChop:true,lineTrail:true,candleReversal:true,followingTrails:true,ownedPositionGuard:true,entryRelativeTrailing:true,requireEntryProtection:true,sessionReconnect:true,
       sessionIdentityGate:STRICT_SESSION_IDENTITY,singleAutomationLock:SINGLE_AUTOMATION_LOCK,nowEntryMonitor:true,nowEntryConditions:true,nowEntrySignedKalshi:true,nowEntryDirection:true,lowHighSell:true,percentageExitDistance:true,entryTimeWindow:true,lowHighExchangeSpread:true,profitProtection:true,exitAudit:true,settlementIndependentExits:true,conditionalSpreadBuys:true,marketTimeBuyConditions:true,sellCooldowns:true,stopLossCooldown:true,buyChartHistory:true},
     nowEntrySignals:Object.fromEntries(['UP','DOWN'].map(side=>[side,nowEntrySignal(b,marketFeed(b).snapshot(b.market?.strike,b.quote?.ts),side)])),
-    netProfitExecution:{paper:true,live:true},
+    netProfitExecution:{paper:true,live:false},
     appVersion: 'spread-guard-62-net-profit-paper',
   };
 }
