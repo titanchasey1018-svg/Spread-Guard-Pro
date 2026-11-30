@@ -2160,9 +2160,9 @@ function updateExitDecision(b,m,side,now){
   if(JSON.stringify(b.open.safetyStop||{})!==JSON.stringify(loss.latched)){
     b.open.safetyStop=loss.latched;persist();
   }
-  const lateEmergencyUnwind=remExitSec<=60&&Number.isFinite(m.nowDiff)&&((side==='UP'&&m.nowDiff<35)||(side==='DOWN'&&m.nowDiff>-35))&&Number.isFinite(curNet)&&curNet<-0.50;
-  const hardFloorHit=Number.isFinite(b.open?.hardFloor)&&Number.isFinite(curNet)&&curNet<=b.open.hardFloor;
-  const halfSecStallHit=b.open?.stallSince&&(Date.now()-b.open.stallSince)>=500;
+  let lateEmergencyUnwind=remExitSec<=60&&Number.isFinite(m.nowDiff)&&((side==='UP'&&m.nowDiff<35)||(side==='DOWN'&&m.nowDiff>-35))&&Number.isFinite(curNet)&&curNet<-0.50;
+  let hardFloorHit=Number.isFinite(b.open?.hardFloor)&&Number.isFinite(curNet)&&curNet<=b.open.hardFloor;
+  let halfSecStallHit=b.open?.stallSince&&(Date.now()-b.open.stallSince)>=500;
   let deadMoneyHit=holdSec>=75&&remExitSec>180&&Number(b.open?.peakNet||0)<0.40&&Number.isFinite(curNet)&&curNet<=-0.40;
   // Toggleable Bounce Bail (Failed-Bounce & Slope Bail)
   let bounceBailHit=false,bounceBailReason='';
@@ -2190,7 +2190,7 @@ function updateExitDecision(b,m,side,now){
   }
   const isContrarian=(b.smoothRules?.mode!=='pure')&&Number(b.open?.avg||1)<=0.45;
   const contrarianProfitHit=isContrarian&&Number.isFinite(curNet)&&curNet>=2.25;
-  const contrarianStopHit=isContrarian&&Number.isFinite(curNet)&&curNet<=-1.05;
+  let contrarianStopHit=isContrarian&&Number.isFinite(curNet)&&curNet<=-1.05;
   // Ball-Follower Moving Barrier (tracks $10 default behind peak Now; 1.0s collision confirmation)
   let ballBarrierHit=false,ballBarrierReason='',crowdDropTighten=false;
   if(b.running&&b.open&&m?.ready){
@@ -2267,7 +2267,7 @@ function updateExitDecision(b,m,side,now){
   const _msFloor=Number(b.open?.peakNet||0)>=2.00?Math.max(1.35,Number((Number(b.open.peakNet)*0.75).toFixed(2))):null;
   const _spotDrop2=Number.isFinite(b.open?.ballBestNow)&&Number.isFinite(m?.nowDiff)?(side==='UP'?(b.open.ballBestNow-m.nowDiff):(m.nowDiff-b.open.ballBestNow)):0;
   const _realDip2=_spotDrop2>=4&&Number.isFinite(curNet)&&(Number(b.open?.peakNet||0)-curNet)>=0.40;
-  const peakFloorHit=_msFloor!==null&&_hasRealBid&&_realDip2&&curNet<=_msFloor;
+  let peakFloorHit=_msFloor!==null&&_hasRealBid&&_realDip2&&curNet<=_msFloor;
   if(smoothPureExitHit){d.action='SELL';d.reason=smoothPureExitReason;d.exitKind='smooth-score';return d;}
   const _pureWork = isPureWorkProfile(b);
   if (_pureWork) {
