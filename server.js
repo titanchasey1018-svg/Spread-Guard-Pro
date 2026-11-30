@@ -2295,25 +2295,37 @@ function updateExitDecision(b,m,side,now){
   const _realDip2=_spotDrop2>=4&&Number.isFinite(curNet)&&(Number(b.open?.peakNet||0)-curNet)>=0.40;
   let peakFloorHit=_msFloor!==null&&_hasRealBid&&_realDip2&&curNet<=_msFloor;
   if(smoothPureExitHit){d.action='SELL';d.reason=smoothPureExitReason;d.exitKind='smooth-score';return d;}
-  if (isCrowdMomentum150Profile(b) && b.open && Number.isFinite(curNet)) {
-    const pk150 = Number(b.open.peakNet || 0);
+  if (isCrowdMomentum150Profile(b) && b.open) {
+    const pk150 = Math.max(Number(b.open.peakNet || 0), Number.isFinite(curNet) ? curNet : 0);
+    b.open.peakNet = pk150;
     if (pk150 >= 1.50) {
       b.open.cm150Armed = true;
       const barrier150 = Math.max(1.15, Number((pk150 * 0.75).toFixed(2)));
-      if (curNet <= barrier150) {
+      b.open.cm150Barrier = barrier150;
+      const entrySpot = Number(b.open.ballEntryNow), bestSpot = Number(b.open.ballBestNow), curSpot = Number(m?.nowDiff);
+      const peakGain = (Number.isFinite(entrySpot) && Number.isFinite(bestSpot)) ? (side === 'UP' ? bestSpot - entrySpot : entrySpot - bestSpot) : 0;
+      const curGain = (Number.isFinite(entrySpot) && Number.isFinite(curSpot)) ? (side === 'UP' ? curSpot - entrySpot : entrySpot - curSpot) : peakGain;
+      const spotGiveback = peakGain >= 15 && curGain <= (peakGain * 0.45);
+      if (spotGiveback) {
+        d.action = 'SELL';
+        d.reason = `Crowd Momentum +$1.50 Spot-Giveback Failsafe (${side}): spot gave back >55% of +${peakGain.toFixed(0)} surge after +${pk150.toFixed(2)} peak.`;
+        d.exitKind = 'contract-profit';
+        return d;
+      }
+      if (!Number.isFinite(curNet) || curNet <= barrier150) {
         b.open.cm150BreachSince = b.open.cm150BreachSince || Date.now();
         const heldBreachMs = Date.now() - b.open.cm150BreachSince;
         if (heldBreachMs >= 3000) {
           d.action = 'SELL';
-          d.reason = `Crowd Momentum +$1.50 Barrier (${side}): held <= +$${barrier150.toFixed(2)} for 3.0s after +$${pk150.toFixed(2)} peak (now +$${curNet.toFixed(2)} net).`;
+          d.reason = `Crowd Momentum +$1.50 Barrier (${side}): held <= +$${barrier150.toFixed(2)} for 3.0s after +${pk150.toFixed(2)} peak (now ${Number.isFinite(curNet) ? '+$' + curNet.toFixed(2) : 'stale bid'}).`;
           d.exitKind = 'contract-profit';
           return d;
         }
-      } else {
+      } else if (curNet > barrier150 + 0.08) {
         b.open.cm150BreachSince = null;
       }
     }
-    if (curNet <= -1.85) {
+    if (Number.isFinite(curNet) && curNet <= -1.85) {
       d.action = 'SELL';
       d.reason = `Crowd Momentum protective stop (${side}): ${curNet.toFixed(2)} net.`;
       d.exitKind = 'contract-loss';
