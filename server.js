@@ -3090,6 +3090,17 @@ const server = http.createServer(async (req, res) => {
       persist();
       return send(res, 200, { ok: true, ballBarrierDollars: b.settings.ballBarrierDollars });
     }
+    if (url.pathname === '/api/two-minute-warning' && req.method === 'POST') {
+      const body = await readBody(req);
+      b.settings.twoMinuteWarning = Object.assign(
+        { enabled: false, exitBailoutEnabled: true, maxRemainingSec: 120, minRemainingSec: 30, minSpotCushionUsd: 100, minKalshiCushionUsd: 90, bailoutCushionUsd: 40, minNetProfitUsd: 1.00, maxAskCents: 89 },
+        b.settings.twoMinuteWarning || {},
+        body || {}
+      );
+      if (b.settings.mode === 'live') b.settings.twoMinuteWarning.enabled = false;
+      persist();
+      return send(res, 200, { ok: true, twoMinuteWarning: b.settings.twoMinuteWarning });
+    }
     if (url.pathname === '/api/settings' && req.method === 'POST') {
       const body = await readBody(req);
       if (b.phase === 'BUYING' || b.phase === 'SELLING' || b.phase === 'MANUAL') {
