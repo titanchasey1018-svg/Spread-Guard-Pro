@@ -66,6 +66,17 @@ const BASES = {
   live: 'https://api.elections.kalshi.com',
   demo: 'https://demo-api.kalshi.co',
 };
+const recordPostBail=process.env.NODE_ENV==='test'?null:require('./post-bail-depth').createRecorder({
+  readBook:async ticker=>{
+    const url=BASES.live+'/trade-api/v2/markets/'+encodeURIComponent(ticker)+'/orderbook?depth=100';
+    const r=await fetch(url,{method:'GET',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(1500)});
+    if(!r.ok){await r.body?.cancel();throw Object.assign(Error('Depth unavailable'),{status:r.status});}
+    const age=r.headers.get('age');
+    return {book:(await r.json()).orderbook_fp,cacheAgeMs:age===null?null:Number(age)*1000};
+  },
+  write:row=>fs.promises.appendFile(path.join(STATE_DIR,'post-bail-depth.jsonl'),JSON.stringify(row)+'\n',{mode:0o600}),
+  onWriteError:e=>console.warn('Post-bail depth log unavailable:',e.code||'write error')
+});
 const {assets,matchesMarket}=require('./assets-config');
 const extraData=Object.fromEntries(['ETH','SOL'].map(asset=>[asset,{
   feed:feed.createMarketFeed(asset),
@@ -454,7 +465,7 @@ function ledgerBuy(b, f) {
   o.avg = (o.avg * o.count + f.px * f.filled) / n; o.count = n; o.fee += f.fee;
   persist();
 }
-function ledgerSell(b, f, how) {
+function ledgerSell(b, f, how, observePostBail=recordPostBail) {
   const o = b.open;
   if (!o || !f || !(f.filled > 0) || o.ticker !== b.market?.ticker) return;
   const q = Math.min(o.count, f.filled);
@@ -485,6 +496,14 @@ function ledgerSell(b, f, how) {
     b.entrySignals = {};
   }
   persist();
+  // Only finalized automatic Paper exits. Never await telemetry or reuse the live bot
+  // object: another market or position may be active by the next checkpoint.
+  if(observePostBail&&completed&&o.mode==='paper'&&b.phase==='SELLING'&&b.guardDecision?.exitKind==='bounce-bail'){
+    const fill={mode:'paper',exitKind:'bounce-bail',tradeId:o.tradeId,ticker:o.ticker,
+      side:o.side==='no'?'DOWN':'UP',count:q,soldAt,closeTime:o.closeTime,
+      entryCostUsd:o.avg*q+entryFee,exitPriceUsd:f.px,actualSellFeeUsd:f.fee*(q/f.filled),actualNetUsd:pnl};
+    setImmediate(()=>observePostBail(fill)).unref();
+  }
 }
 async function settleLedger(b) {
   if (!b.pendingSettle.length || Date.now() - b.lastSettleCheck < 10000) return;

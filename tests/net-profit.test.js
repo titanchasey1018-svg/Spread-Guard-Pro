@@ -239,6 +239,20 @@ test('execution rechecks stale/expired and mismatched quantities; Live route rej
   assert.equal(b.paper.pos,10);
 });
 
+test('only a completed automatic Paper bounce-bail queues observation, after the close is recorded',async t=>{
+  const {b}=await position(t,{side:'DOWN'});
+  b.phase='SELLING';b.guardDecision={action:'SELL',exitKind:'bounce-bail'};
+  const observed=[],observe=f=>{observed.push(f);return new Promise(()=>{});};
+  const fill={side:'no',filled:4,px:.48,fee:.07};
+  ledgerSell(b,fill,'spread exit',observe);await flush();
+  assert.equal(observed.length,0);assert.equal(b.open.count,6);
+  ledgerSell(b,{...fill,filled:6,fee:.11},'spread exit',observe);
+  assert.equal(observed.length,0);assert.equal(b.open,null);assert.equal(b.history.at(-1).completed,true);
+  const original=b.market.ticker;b.market={...b.market,ticker:'NEXT'};
+  await flush();assert.equal(observed.length,1);assert.equal(observed[0].ticker,original);
+  assert.equal(observed[0].count,6);almost(observed[0].entryCostUsd,3.108);
+});
+
 test('local settings API isolates all scopes, rejects stale mode/config, preserves older request fields',async t=>{
   global.fetch=()=>{throw Error('Exchange network disabled');};
   t.after(()=>{global.fetch=nativeFetch;});
