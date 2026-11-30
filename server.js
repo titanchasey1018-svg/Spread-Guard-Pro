@@ -2039,6 +2039,11 @@ function activeProfileName(b) {
   const hit = list.find(p => p && p.id === b.activeProfileId) || Profiles.active(b, defaultsFor(b));
   return String(hit?.name || '').trim().toLowerCase();
 }
+function activeProfileName(b) {
+  const list = [...(sharedProfiles?.profiles || []), ...(b.profiles || []), ...(Profiles.list(b, defaultsFor(b)) || [])];
+  const hit = list.find(p => p && p.id === b.activeProfileId) || Profiles.active(b, defaultsFor(b));
+  return String(hit?.name || '').trim().toLowerCase();
+}
 function isPureWorkProfile(b) {
   const nm = activeProfileName(b);
   return nm.startsWith('work 2') && !nm.includes('hybrid') && !nm.includes('full stack');
