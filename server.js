@@ -656,6 +656,7 @@ function singleBotBlocked(res,b){
   return true;
 }
 
+const appendTradeJournal=require('./trade-journal').createJournal();
 function addLog(b, msg, kind = 'info') {
   try {
     const line = JSON.stringify({
@@ -666,7 +667,7 @@ function addLog(b, msg, kind = 'info') {
       fv: b?.fairValue || null,
       quote: b?.quote ? { up: [b.quote.upBid, b.quote.upAsk], dn: [b.quote.downBid, b.quote.downAsk] } : null
     }) + "\n";
-    fs.appendFileSync("/var/lib/spread-guard/trade-journal.jsonl", line);
+    appendTradeJournal(line);
   } catch {}
   b.log.push({ t: Date.now(), msg, kind });
   if (b.log.length > 200) b.log.splice(0, b.log.length - 200);

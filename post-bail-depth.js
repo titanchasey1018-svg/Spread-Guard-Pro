@@ -1,9 +1,7 @@
 'use strict';
 const Net = require('./public/net-profit-engine');
-const OFFSETS = [0,5000,15000,30000];
+const OFFSETS =;
 const WINDOW = 1500;
-
-// No bot, credentials, order functions, or strategy state enter this module.
 function createRecorder({readBook,write,now=Date.now,schedule=setTimeout,onWriteError=()=>{}}) {
   let inflight=0, cooldownUntil=0;
   async function sample(fill,offset) {
