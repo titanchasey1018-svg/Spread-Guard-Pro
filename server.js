@@ -2029,13 +2029,17 @@ function candleMark(b,now){
   return Safety.mark(b.open,q,b.market,b.settings.mode,now,feeFor);
 }
 
+function activeProfileName(b) {
+  const list = [...(sharedProfiles?.profiles || []), ...(b.profiles || []), ...(Profiles.list(b, defaultsFor(b)) || [])];
+  const hit = list.find(p => p && p.id === b.activeProfileId) || Profiles.active(b, defaultsFor(b));
+  return String(hit?.name || '').trim().toLowerCase();
+}
 function isPureWorkProfile(b) {
-  const nm = String(Profiles.active(b, defaultsFor(b))?.name || '').trim().toLowerCase();
+  const nm = activeProfileName(b);
   return nm.startsWith('work 2') && !nm.includes('hybrid') && !nm.includes('full stack');
 }
 function isCrowdMomentum150Profile(b) {
-  const nm = String(Profiles.active(b, defaultsFor(b))?.name || '').trim().toLowerCase();
-  return nm.startsWith('crowd momentum +$1.50');
+  return activeProfileName(b).startsWith('crowd momentum +$1.50');
 }
 function evaluateCrowdMomentum150Entry(b, m, q) {
   if (!isCrowdMomentum150Profile(b) || !b.running || !m?.ready || !q || b.open || b.busy) return null;
@@ -2051,10 +2055,10 @@ function evaluateCrowdMomentum150Entry(b, m, q) {
   const ref = b.cm150Hist.find(x => (now - x.t) >= 4000) || b.cm150Hist;
   const upRise = upPct - Number(ref?.up ?? upPct);
   const dnRise = dnPct - Number(ref?.dn ?? dnPct);
-  if (upPct > dnPct && upPct >= 58 && upRise >= 3.0 && Number(m.nowDiff) > 5 && Number.isFinite(q.upAsk) && q.upAsk >= 48 && q.upAsk <= 78) {
+  if (upPct > dnPct && upPct >= 60 && upRise >= 3.0 && Number(m.nowDiff) > 5 && Number.isFinite(q.upAsk) && q.upAsk >= 50 && q.upAsk <= 72) {
     return { side: 'UP', reason: `Crowd Momentum UP: ${upPct.toFixed(1)}% (+${upRise.toFixed(1)}%/5s) vs DOWN ${dnPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
   }
-  if (dnPct > upPct && dnPct >= 58 && dnRise >= 3.0 && Number(m.nowDiff) < -5 && Number.isFinite(q.downAsk) && q.downAsk >= 48 && q.downAsk <= 78) {
+  if (dnPct > upPct && dnPct >= 60 && dnRise >= 3.0 && Number(m.nowDiff) < -5 && Number.isFinite(q.downAsk) && q.downAsk >= 50 && q.downAsk <= 72) {
     return { side: 'DOWN', reason: `Crowd Momentum DOWN: ${dnPct.toFixed(1)}% (+${dnRise.toFixed(1)}%/5s) vs UP ${upPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
   }
   return null;
@@ -2325,7 +2329,7 @@ function updateExitDecision(b,m,side,now){
         b.open.cm150BreachSince = null;
       }
     }
-    if (Number.isFinite(curNet) && curNet <= -1.85) {
+    if (Number.isFinite(curNet) && curNet <= -1.25) {
       d.action = 'SELL';
       d.reason = `Crowd Momentum protective stop (${side}): ${curNet.toFixed(2)} net.`;
       d.exitKind = 'contract-loss';
