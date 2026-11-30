@@ -40,6 +40,7 @@ const {VolatilityCandles}=require('./volatility-candles');
 const volatilityCandles=new VolatilityCandles({enabled:process.env.NODE_ENV!=='test'});
 const observationCandles=new VolatilityCandles({enabled:process.env.NODE_ENV!=='test'});
 const ExitAudit = require('./exit-audit');
+const PaperPair = require('./paper-market-pair');
 const {NowChop}=require('./now-chop');
 const Observations=require('./volatility-observations');
 const ChopBuy=require('./chop-buy-filter');
@@ -160,7 +161,7 @@ function savedBot(v){
   return {settings:v.settings,creds:v.creds,paper:v.paper,wasRunning:v.running,history:v.history,
     open:v.open,pendingSettle:v.pendingSettle,enteredTicker:v.enteredTicker,entryLedger:v.entryLedger,
     profiles:v.profiles,profilesShared:!!v.profilesShared,activeProfileId:v.activeProfileId,
-    profileUndo:v.profileUndo,profilePaperOnly:v.profilePaperOnly,riskLedger:v.riskLedger,sellMarkers:v.sellMarkers,
+    profileUndo:v.profileUndo,profilePaperOnly:v.profilePaperOnly,riskLedger:v.riskLedger,sellMarkers:v.sellMarkers,paperMarketPair:v.paperMarketPair,
     ...(v.settings.asset!=='BTC'?{coinReviewed:v.coinReviewed}:{}),
     ...(v.showContractCounter?{showContractCounter:true}:{}),
     ...(Object.keys(v.observationOptions).length?{observationOptions:v.observationOptions}:{}),
@@ -271,6 +272,7 @@ function recordResult(b, row) {
   row={ at: Date.now(), mode: b.settings.mode, ...row, fees: c2(row.fees || 0), pnl: c2(row.pnl) };
   if(Number.isFinite(row.tradePnl))row.tradePnl=c2(row.tradePnl);
   Safety.recordResult(b.riskLedger,b.history,row);
+  PaperPair.result(b.paperMarketPair,row);
   b.history.push(row);
   if (b.history.length > 500) b.history.splice(0, b.history.length - 500);
   const r = row.pnl;
@@ -438,6 +440,7 @@ function ledgerBuy(b, f) {
     Entry.record(b).entries += 1;
     b.open = { ticker: t, side, count: 0, avg: 0, fee: 0, closeTime: b.market.closeTime, mode: b.settings.mode, startedAt: Date.now() };
     b.open.tradeId=crypto.randomUUID();b.open.realizedPnl=0;b.open.entryCostTotal=0;
+    if(f.confirmedPaperBuy===true)PaperPair.opened(b.paperMarketPair,b.market,b.open);
     b.open.entryProfile = Profiles.entryTag(b, defaultsFor(b));
     if(b.settings.nowEntry?.enabled)
       b.open.nowEntryConfig=NowEntry.validate(b.settings.nowEntry);
@@ -591,6 +594,7 @@ function newBot(id,asset='BTC',root=null) {
     entrySignals: {},
     safetyEntries: {},
     riskLedger: saved.riskLedger || {days:{},markets:{}},
+    paperMarketPair:saved.paperMarketPair?.version===1&&Array.isArray(saved.paperMarketPair.markets)?saved.paperMarketPair:PaperPair.fresh(),
     safetyStatus: null,
     book: null,
     lastBookFetch: 0,
@@ -1751,7 +1755,8 @@ async function buyWithRetry(b, side) {
   for (let i = 1; i <= 4; i++) {
     if (!b.running && b.phase !== 'MANUAL') return false;
     try {
-      await refreshQuote(b);
+      if(s.mode==='paper'&&b.running&&b.paperMarketPair.markets.at(0)?.ticker!==b.market.ticker){if(PaperPair.observe(b.paperMarketPair,b.market,now))persist();}
+  await refreshQuote(b);
       await refreshPosition(b, true);
       if (!b.running && b.phase !== 'MANUAL') return false;
       // Never send a second buy when an earlier response/position is ambiguous.
@@ -3021,6 +3026,7 @@ const server = http.createServer(async (req, res) => {
       return send(res,200,publicState(b));
     }
 
+    if(url.pathname==='/api/paper-market-pair'&&req.method==='GET'){return send(res,200,PaperPair.report(b.paperMarketPair,Date.now()));}
     if (url.pathname === '/api/volatility-observations' && req.method === 'POST') {
       const body=await readBody(req),mode=b.settings.mode;
       if(!Observations.available(mode))return send(res,400,{error:'Volatility observations are available in Paper and Live only.'});

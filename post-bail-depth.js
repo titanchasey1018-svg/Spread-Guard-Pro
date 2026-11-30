@@ -1,6 +1,6 @@
 'use strict';
 const Net = require('./public/net-profit-engine');
-const OFFSETS =;
+const OFFSETS = new Array(0, 5000, 15000, 30000);
 const WINDOW = 1500;
 function createRecorder({readBook,write,now=Date.now,schedule=setTimeout,onWriteError=()=>{}}) {
   let inflight=0, cooldownUntil=0;
