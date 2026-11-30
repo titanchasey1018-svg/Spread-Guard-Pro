@@ -939,7 +939,7 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
         : (side === 'UP' ? Math.max(1, _baseYes - 3) : Math.min(99, _baseYes + 3)))
     : _baseYes;
   let _sideCents = bookSide === 'no' ? Math.max(1, Math.min(99, 100 - _adjYes)) : _adjYes;
-  if (action === 'buy' && b.smoothRules?.mode === 'pure') { const _el = b.market?.openTime ? (Date.now() - b.market.openTime) / 1000 : 999; _sideCents = Math.min(_el < 60 ? 54 : 55, _sideCents); }
+  if (action === 'buy' && b._forceBuyMaxAsk) { _sideCents = Math.min(b._forceBuyMaxAsk, _sideCents); } else if (action === 'buy' && b.smoothRules?.mode === 'pure') { const _el = b.market?.openTime ? (Date.now() - b.market.openTime) / 1000 : 999; _sideCents = Math.min(_el < 60 ? 54 : 55, _sideCents); }
   const body = {
     ticker: b.market.ticker,
     client_order_id: crypto.randomUUID(),
@@ -1999,6 +1999,47 @@ function candleMark(b,now){
   if(!(b.quote[key]>0&&b.quote[key]<100))return null;
   return Safety.mark(b.open,q,b.market,b.settings.mode,now,feeFor);
 }
+
+function evaluateTwoMinuteWarningEntry(b, metrics, q) {
+  const cfg = b.settings?.twoMinuteWarning;
+  if (!cfg?.enabled) return null;
+  const closeMs = Number(b.market?.closeTime);
+  const rem = Number.isFinite(closeMs) ? (closeMs - Date.now()) / 1000 : NaN;
+  if (!Number.isFinite(rem) || rem > (Number(cfg.maxRemainingSec) || 120) || rem < (Number(cfg.minRemainingSec) || 30)) return null;
+  const nd = Number(metrics?.nowDiff);
+  const kd = Number(b.kalshiNowDiff);
+  const feedAge = Number.isFinite(Number(metrics?.ts)) ? (Date.now() - Number(metrics.ts)) : 99999;
+  if (!Number.isFinite(nd) || !Number.isFinite(kd) || feedAge > 1500) return null;
+  const minSpot = Number(cfg.minSpotCushionUsd) || 100;
+  const minKalshi = Number(cfg.minKalshiCushionUsd) || 90;
+  const upOk = nd >= minSpot && kd >= minKalshi;
+  const dnOk = nd <= -minSpot && kd <= -minKalshi;
+  if (!upOk && !dnOk) return null;
+  const side = upOk ? 'UP' : 'DOWN';
+  const askCents = Number(side === 'UP' ? q?.upAsk : q?.downAsk);
+  const maxAsk = Math.min(89, Number(cfg.maxAskCents) || 89);
+  if (!Number.isFinite(askCents) || askCents <= 0 || askCents > maxAsk) return null;
+  const budget = Number(b.settings?.maxSpendUsd);
+  if (!Number.isFinite(budget) || budget <= 0) return null;
+  const askDollars = askCents / 100;
+  let count = Math.floor(budget / askDollars);
+  while (count >= 1 && ((count * askDollars) + feeFor(count, askDollars)) > budget) count--;
+  if (count < 1) return null;
+  const entryFee = feeFor(count, askDollars);
+  const totalOutlay = (count * askDollars) + entryFee;
+  const netIfWinAtLimit = (count * 1.00) - totalOutlay;
+  const minNet = Number.isFinite(Number(cfg.minNetProfitUsd)) ? Number(cfg.minNetProfitUsd) : 1.00;
+  if (netIfWinAtLimit < minNet) return null;
+  const windowGroup = rem < 60 ? '30-59s-final-min' : '60-120s-pre-final';
+  return {
+    side, count, askCents,
+    netIfWinAtLimit: Number(netIfWinAtLimit.toFixed(2)),
+    fullLossAtSettle: Number((-totalOutlay).toFixed(2)),
+    windowGroup,
+    reason: `2-Min Warning [${windowGroup}] (${side}): ${Math.round(rem)}s left, spot $${Math.abs(nd).toFixed(0)} / Kalshi $${Math.abs(kd).toFixed(0)}, ${count}x @ ${askCents}¢ -> win +$${netIfWinAtLimit.toFixed(2)} | full loss -$${totalOutlay.toFixed(2)}`
+  };
+}
+
 function updateExitDecision(b,m,side,now){
   const oldProfitLatched=b.open.profitTrail?.latched===true;
   const oldLossLatched=b.open.safetyStop?.dollars===true||b.open.safetyStop?.percent===true;
@@ -2138,6 +2179,16 @@ function updateExitDecision(b,m,side,now){
   const _pkProf=Number(b.open?.peakNet||0);
   const _entryFavMove=(side==='UP'?(Number(b.open?.ballBestNow??m?.nowDiff)-Number(b.open?.ballEntryNow??m?.nowDiff)):(Number(b.open?.ballEntryNow??m?.nowDiff)-Number(b.open?.ballBestNow??m?.nowDiff)))||0;
   const _tierDist=(_pkProf>=3.20||_entryFavMove>=45)?5:((_pkProf>=2.00||_entryFavMove>=32)?7:((_pkProf>=1.20||_entryFavMove>=22)?9:_baseBallDist));
+  if(b.open?.twoMinuteWarning){
+    const _tmCfg=b.open.twoMinuteWarning;
+    const _tmNd=Number(m?.nowDiff);
+    if(!Number.isFinite(_tmNd))return {action:'HOLD',reason:'2-Min Warning DATA_UNAVAILABLE: waiting for fresh spot'};
+    const _tmCush=side==='UP'?_tmNd:-_tmNd;
+    if(_tmCfg.bailoutEnabled&&_tmCush<Number(_tmCfg.bailoutCushionUsd||40)){
+      return {action:'SELL',exitKind:'two-min-bailout',reason:`2-Min Warning bailout ON: cushion shrank to $${_tmCush.toFixed(2)} (< $${_tmCfg.bailoutCushionUsd||40})`};
+    }
+    if(!_tmCfg.bailoutEnabled)return {action:'HOLD',reason:`2-Min Warning bailout OFF: riding to expiration (cushion $${_tmCush.toFixed(2)})`};
+  }
   const ballDist=_tierDist;
   if(!(b.running&&b.open&&ballDist>0&&m?.ready&&Number.isFinite(m.nowDiff))){if(b.open)b.open.ballBreachSince=null;}
   if(b.running&&b.open&&ballDist>0&&m?.ready&&Number.isFinite(m.nowDiff)){
@@ -2517,6 +2568,19 @@ async function step(b) {
       if(!b.safetyStatus.allowed){b.entrySignals={};break;}
       const up = q?.upAsk, down = q?.downAsk;
       let side;
+      const _tmSig = evaluateTwoMinuteWarningEntry(b, metrics, q);
+      if (_tmSig && !b.open && b.position === 0) {
+        addLog(b, _tmSig.reason, 'accent');
+        b._pendingTwoMinTag = { bailoutEnabled: !!b.settings?.twoMinuteWarning?.exitBailoutEnabled, bailoutCushionUsd: Number(b.settings?.twoMinuteWarning?.bailoutCushionUsd || 40), windowGroup: _tmSig.windowGroup };
+        b._forceBuyCount = _tmSig.count;
+        b._forceBuyMaxAsk = _tmSig.askCents;
+        b.phase = 'BUYING';
+        const okTm = await buyWithRetry(b, _tmSig.side);
+        b._forceBuyCount = null; b._forceBuyMaxAsk = null;
+        if (okTm === true && b.open) { b.open.twoMinuteWarning = b._pendingTwoMinTag; persist(); b.phase = 'MONITOR_EXIT'; }
+        else { b._pendingTwoMinTag = null; b.phase = 'MONITOR_ENTRY'; }
+        break;
+      }
       if (b.smoothRules?.mode === 'pure' || b.smoothRules?.mode === 'combined') {
         const _nd = Number(metrics?.nowDiff || 0);
       const _kd = Number(b.kalshiNowDiff ?? b.kalshiNow ?? _nd);
