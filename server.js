@@ -1663,7 +1663,17 @@ function updateSafetyEntries(b,m,now){
     const dnChop=chopBuyDecision(b,'DOWN',now,false);
     const upWhy=!f.automaticAllowed?f.blockers:(!upChop.allowed?upChop.reason:upSig.reason);
     const dnWhy=!f.automaticAllowed?f.blockers:(!dnChop.allowed?dnChop.reason:dnSig.reason);
-    addLog(b,'Scanner status · UP: '+upWhy+' | DOWN: '+dnWhy);
+    if (isCrowdMomentum150Profile(b)) {
+      const cs = computeCrowdSentiment(b, m);
+      const el = b.market?.openTime ? ((Date.now() - b.market.openTime) / 60000).toFixed(1) : "0.0";
+      const hist = Array.isArray(b.cm150Hist) ? b.cm150Hist : [];
+      const ref = hist.find(x => (Date.now() - x.t) >= 4000) || hist;
+      const uR = (Number(cs?.upSmoothPct||0) - Number(ref?.up ?? cs?.upSmoothPct ?? 0)).toFixed(1);
+      const dR = (Number(cs?.downSmoothPct||0) - Number(ref?.dn ?? cs?.downSmoothPct ?? 0)).toFixed(1);
+      addLog(b, `Scanner status · UP: ${Number(cs?.upSmoothPct||0).toFixed(0)}% (${Number(uR)>=0?"+":""}${uR}%/5s, ask ${b.quote?.upAsk??"--"}¢, ${el}m/5.0m) | DOWN: ${Number(cs?.downSmoothPct||0).toFixed(0)}% (${Number(dR)>=0?"+":""}${dR}%/5s, ask ${b.quote?.downAsk??"--"}¢, bar +$2.50/65% / -$1.85)`);
+    } else {
+      addLog(b,'Scanner status · UP: '+upWhy+' | DOWN: '+dnWhy);
+    }
   }
     const safetyCfg=lateRideSide(b,m)===side?{...b.settings.safety,confirmSeconds:1.5}:{...b.settings.safety,confirmSeconds:Math.min(Number(b.settings.safety?.confirmSeconds||2.5),2.5)};
     b.safetyEntries[side]=Safety.confirm(b.safetyEntries[side]?.state,safetyCfg,{
