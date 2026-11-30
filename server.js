@@ -939,7 +939,7 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
         : (side === 'UP' ? Math.max(1, _baseYes - 3) : Math.min(99, _baseYes + 3)))
     : _baseYes;
   let _sideCents = bookSide === 'no' ? Math.max(1, Math.min(99, 100 - _adjYes)) : _adjYes;
-  if (action === 'buy' && b._forceBuyMaxAsk) { _sideCents = Math.min(b._forceBuyMaxAsk, _sideCents); } else if (action === 'buy' && b.smoothRules?.mode === 'pure') { const _el = b.market?.openTime ? (Date.now() - b.market.openTime) / 1000 : 999; _sideCents = Math.min(_el < 60 ? 54 : 55, _sideCents); }
+  if (action === 'buy' && b._forceBuyMaxAsk) { _sideCents = Math.min(b._forceBuyMaxAsk, _sideCents); } else if (action === 'buy' && b.smoothRules?.mode === 'pure') { _sideCents = Math.min(58, _sideCents); }
   const body = {
     ticker: b.market.ticker,
     client_order_id: crypto.randomUUID(),
@@ -1865,6 +1865,8 @@ async function sellWithRetry(b, side) {
       if (b.open) {
         b.lastClosedTrade = { closedAt: Date.now(), side, soldNow: Number(b.fairValue?.nowDiff ?? 0), ticker: b.market?.ticker };
         b.open = null;
+        b.entrySignals = {};
+        b.safetyEntries = {};
         b.phase = 'MONITOR_ENTRY';
         persist();
       }
@@ -2589,7 +2591,7 @@ async function step(b) {
       const _elOpen = b.market?.openTime ? (Date.now() - b.market.openTime) / 1000 : 999;
       const _lc = b.lastClosedTrade && b.lastClosedTrade.ticker === b.market?.ticker ? b.lastClosedTrade : null;
       const _reentryOk = !_lc || (_elOpen >= 45 && (Date.now() - _lc.closedAt) >= 20000 && ((_nd > 0 && _nd >= _lc.soldNow + 5) || (_nd < 0 && _nd <= _lc.soldNow - 5)));
-      const _spotAligned = _reentryOk && Math.abs(_nd) <= 12 && Math.abs(_nd - _kd) <= 10 && ((_nd > 0 && _kd >= -4) || (_nd < 0 && _kd <= 4));
+      const _spotAligned = _reentryOk && Math.abs(_nd) >= 14 && Math.abs(_nd) <= 35 && Math.abs(_nd - _kd) <= 12 && ((_nd > 0 && _kd >= 4) || (_nd < 0 && _kd <= -4));
       const _origMinSm = b.smoothRules?.minSmoothPct; if (_elOpen < 25 && b.smoothRules) b.smoothRules.minSmoothPct = Math.min(Number(_origMinSm || 60), 55); const _smHits = _spotAligned ? ['UP', 'DOWN'].map(dir => automaticBuySignal(b, metrics, dir)).filter(r => r && r.passed) : []; if (_origMinSm !== undefined && b.smoothRules) b.smoothRules.minSmoothPct = _origMinSm;
         if (_smHits.length === 1) {
           side = _smHits[0].side;
