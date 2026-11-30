@@ -2034,6 +2034,11 @@ function activeProfileName(b) {
   const hit = list.find(p => p && p.id === b.activeProfileId) || Profiles.active(b, defaultsFor(b));
   return String(hit?.name || '').trim().toLowerCase();
 }
+function activeProfileName(b) {
+  const list = [...(sharedProfiles?.profiles || []), ...(b.profiles || []), ...(Profiles.list(b, defaultsFor(b)) || [])];
+  const hit = list.find(p => p && p.id === b.activeProfileId) || Profiles.active(b, defaultsFor(b));
+  return String(hit?.name || '').trim().toLowerCase();
+}
 function isPureWorkProfile(b) {
   const nm = activeProfileName(b);
   return nm.startsWith('work 2') && !nm.includes('hybrid') && !nm.includes('full stack');
@@ -2302,9 +2307,9 @@ function updateExitDecision(b,m,side,now){
   if (isCrowdMomentum150Profile(b) && b.open) {
     const pk150 = Math.max(Number(b.open.peakNet || 0), Number.isFinite(curNet) ? curNet : 0);
     b.open.peakNet = pk150;
-    if (pk150 >= 1.50) {
+    if (pk150 >= 2.50) {
       b.open.cm150Armed = true;
-      const barrier150 = Math.max(1.15, Number((pk150 * 0.75).toFixed(2)));
+      const barrier150 = Math.max(1.50, Number((pk150 * 0.65).toFixed(2)));
       b.open.cm150Barrier = barrier150;
       const entrySpot = Number(b.open.ballEntryNow), bestSpot = Number(b.open.ballBestNow), curSpot = Number(m?.nowDiff);
       const peakGain = (Number.isFinite(entrySpot) && Number.isFinite(bestSpot)) ? (side === 'UP' ? bestSpot - entrySpot : entrySpot - bestSpot) : 0;
