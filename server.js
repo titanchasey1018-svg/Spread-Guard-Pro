@@ -845,7 +845,6 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
       const eqCount=Math.max(1,Math.floor(maxRiskDollars/askDollars));
       if(eqCount<count){
         count=eqCount;
-        body.count=String(count);
       }
     }
   }
