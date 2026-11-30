@@ -2007,8 +2007,10 @@ function evaluateTwoMinuteWarningEntry(b, metrics, q) {
   const rem = Number.isFinite(closeMs) ? (closeMs - Date.now()) / 1000 : NaN;
   if (!Number.isFinite(rem) || rem > (Number(cfg.maxRemainingSec) || 120) || rem < (Number(cfg.minRemainingSec) || 30)) return null;
   const nd = Number(metrics?.nowDiff);
-  const kd = Number(b.kalshiNowDiff);
-  const feedAge = Number.isFinite(Number(metrics?.ts)) ? (Date.now() - Number(metrics.ts)) : 99999;
+  const _kSnap = typeof indexFeed !== 'undefined' ? indexFeed.snapshot(b) : null;
+  const kd = Number(_kSnap?.diff ?? _kSnap?.nowDiff ?? b.kalshiNowDiff);
+  const _kAge = Number.isFinite(Number(_kSnap?.ageMs)) ? Number(_kSnap.ageMs) : 0;
+  const feedAge = Math.max(_kAge, Number.isFinite(Number(metrics?.ts)) ? (Date.now() - Number(metrics.ts)) : 0);
   if (!Number.isFinite(nd) || !Number.isFinite(kd) || feedAge > 1500) return null;
   const minSpot = Number(cfg.minSpotCushionUsd) || 100;
   const minKalshi = Number(cfg.minKalshiCushionUsd) || 90;
@@ -2778,6 +2780,7 @@ function publicState(b) {
     keyIdHint: b.creds ? b.creds.keyId.slice(0, 8) + '…' : null,
     running: b.running,
     phase: b.phase,
+    twoMinuteWarning: b.settings.twoMinuteWarning || { enabled: false, exitBailoutEnabled: true },
     market: b.market,
     quote: b.quote,
     remaining: remainingSec(b),
