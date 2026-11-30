@@ -2033,6 +2033,32 @@ function isPureWorkProfile(b) {
   const nm = String(Profiles.active(b, defaultsFor(b))?.name || '').trim().toLowerCase();
   return nm.startsWith('work 2') && !nm.includes('hybrid') && !nm.includes('full stack');
 }
+function isCrowdMomentum150Profile(b) {
+  const nm = String(Profiles.active(b, defaultsFor(b))?.name || '').trim().toLowerCase();
+  return nm.startsWith('crowd momentum +$1.50');
+}
+function evaluateCrowdMomentum150Entry(b, m, q) {
+  if (!isCrowdMomentum150Profile(b) || !b.running || !m?.ready || !q || b.open || b.busy) return null;
+  const now = Date.now();
+  const elapsedSec = b.market?.openTime ? (now - b.market.openTime) / 1000 : 0;
+  const remSec = b.market?.closeTime ? (b.market.closeTime - now) / 1000 : 0;
+  if (elapsedSec < 300 || remSec < 90) return null; // Start at 5.0 minutes, stop 90s before close
+  const cs = computeCrowdSentiment(b, m);
+  const upPct = Number(cs?.upSmoothPct), dnPct = Number(cs?.downSmoothPct);
+  if (!Number.isFinite(upPct) || !Number.isFinite(dnPct)) return null;
+  b.cm150Hist = Array.isArray(b.cm150Hist) ? b.cm150Hist.filter(x => (now - x.t) <= 8000) : [];
+  b.cm150Hist.push({ t: now, up: upPct, dn: dnPct });
+  const ref = b.cm150Hist.find(x => (now - x.t) >= 4000) || b.cm150Hist;
+  const upRise = upPct - Number(ref?.up ?? upPct);
+  const dnRise = dnPct - Number(ref?.dn ?? dnPct);
+  if (upPct > dnPct && upPct >= 58 && upRise >= 3.0 && Number(m.nowDiff) > 5 && Number.isFinite(q.upAsk) && q.upAsk >= 48 && q.upAsk <= 78) {
+    return { side: 'UP', reason: `Crowd Momentum UP: ${upPct.toFixed(1)}% (+${upRise.toFixed(1)}%/5s) vs DOWN ${dnPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
+  }
+  if (dnPct > upPct && dnPct >= 58 && dnRise >= 3.0 && Number(m.nowDiff) < -5 && Number.isFinite(q.downAsk) && q.downAsk >= 48 && q.downAsk <= 78) {
+    return { side: 'DOWN', reason: `Crowd Momentum DOWN: ${dnPct.toFixed(1)}% (+${dnRise.toFixed(1)}%/5s) vs UP ${upPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
+  }
+  return null;
+}
 function evaluateTwoMinuteWarningEntry(b, metrics, q) {
   if (isPureWorkProfile(b)) return null;
   const cfg = b.settings?.twoMinuteWarning;
@@ -2269,6 +2295,32 @@ function updateExitDecision(b,m,side,now){
   const _realDip2=_spotDrop2>=4&&Number.isFinite(curNet)&&(Number(b.open?.peakNet||0)-curNet)>=0.40;
   let peakFloorHit=_msFloor!==null&&_hasRealBid&&_realDip2&&curNet<=_msFloor;
   if(smoothPureExitHit){d.action='SELL';d.reason=smoothPureExitReason;d.exitKind='smooth-score';return d;}
+  if (isCrowdMomentum150Profile(b) && b.open && Number.isFinite(curNet)) {
+    const pk150 = Number(b.open.peakNet || 0);
+    if (pk150 >= 1.50) {
+      b.open.cm150Armed = true;
+      const barrier150 = Math.max(1.15, Number((pk150 * 0.75).toFixed(2)));
+      if (curNet <= barrier150) {
+        b.open.cm150BreachSince = b.open.cm150BreachSince || Date.now();
+        const heldBreachMs = Date.now() - b.open.cm150BreachSince;
+        if (heldBreachMs >= 3000) {
+          d.action = 'SELL';
+          d.reason = `Crowd Momentum +$1.50 Barrier (${side}): held <= +$${barrier150.toFixed(2)} for 3.0s after +$${pk150.toFixed(2)} peak (now +$${curNet.toFixed(2)} net).`;
+          d.exitKind = 'contract-profit';
+          return d;
+        }
+      } else {
+        b.open.cm150BreachSince = null;
+      }
+    }
+    if (curNet <= -1.85) {
+      d.action = 'SELL';
+      d.reason = `Crowd Momentum protective stop (${side}): ${curNet.toFixed(2)} net.`;
+      d.exitKind = 'contract-loss';
+      return d;
+    }
+    return d;
+  }
   const _pureWork = isPureWorkProfile(b);
   if (_pureWork) {
     deadMoneyHit = false; bounceBailHit = false; ballBarrierHit = false;
@@ -2628,6 +2680,12 @@ async function step(b) {
       if(!b.safetyStatus.allowed){b.entrySignals={};break;}
       const up = q?.upAsk, down = q?.downAsk;
       let side;
+      const _cm150Sig = evaluateCrowdMomentum150Entry(b, metrics, q);
+      if (_cm150Sig) {
+        addLog(b, _cm150Sig.reason, 'info');
+        await buyWithRetry(b, _cm150Sig.side);
+        return;
+      }
       const _tmSig = evaluateTwoMinuteWarningEntry(b, metrics, q);
       if (_tmSig && !b.open && b.position === 0) {
         addLog(b, _tmSig.reason, 'accent');
