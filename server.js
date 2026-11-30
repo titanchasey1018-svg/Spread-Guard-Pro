@@ -2010,7 +2010,7 @@ function evaluateTwoMinuteWarningEntry(b, metrics, q) {
   if (!Number.isFinite(rem) || rem > (Number(cfg.maxRemainingSec) || 120) || rem < (Number(cfg.minRemainingSec) || 30)) return null;
   const nd = Number(metrics?.nowDiff);
   const _kSnap = typeof indexFeed !== 'undefined' ? indexFeed.snapshot(b) : null;
-  const kd = Number(_kSnap?.diff ?? _kSnap?.nowDiff ?? b.kalshiNowDiff);
+  const kd = Number(_kSnap?.diff ?? _kSnap?.diffUsd ?? _kSnap?.signedDiff ?? _kSnap?.nowMinusTarget ?? (Number.isFinite(Number(_kSnap?.price)) && Number.isFinite(Number(b.market?.strike)) ? Number(_kSnap.price) - Number(b.market.strike) : NaN));
   const _kAge = Number.isFinite(Number(_kSnap?.ageMs)) ? Number(_kSnap.ageMs) : 0;
   const feedAge = Math.max(_kAge, Number.isFinite(Number(metrics?.ts)) ? (Date.now() - Number(metrics.ts)) : 0);
   if (!Number.isFinite(nd) || !Number.isFinite(kd) || feedAge > 1500) return null;
@@ -2561,6 +2561,21 @@ async function step(b) {
 
     case 'MONITOR_ENTRY': {
       if (last5) { b.entrySignals = {}; addLog(b, 'Last 5 seconds of session'); b.phase = 'WAIT_NEXT'; addLog(b, 'Waiting for next session'); break; }
+      if (b.settings?.twoMinuteWarning?.enabled && !b.open && b.position === 0 && b.safetyStatus?.allowed) {
+        const _tmEarly = evaluateTwoMinuteWarningEntry(b, metrics, q);
+        if (_tmEarly) {
+          addLog(b, _tmEarly.reason, 'accent');
+          b._pendingTwoMinTag = { bailoutEnabled: !!b.settings?.twoMinuteWarning?.exitBailoutEnabled, bailoutCushionUsd: Number(b.settings?.twoMinuteWarning?.bailoutCushionUsd || 25), windowGroup: _tmEarly.windowGroup };
+          b._forceBuyCount = _tmEarly.count;
+          b._forceBuyMaxAsk = _tmEarly.askCents;
+          b.phase = 'BUYING';
+          const okTm = await buyWithRetry(b, _tmEarly.side);
+          b._forceBuyCount = null; b._forceBuyMaxAsk = null;
+          if (okTm === true && b.open) { b.open.twoMinuteWarning = b._pendingTwoMinTag; persist(); b.phase = 'MONITOR_EXIT'; }
+          else { b._pendingTwoMinTag = null; b.phase = 'MONITOR_ENTRY'; }
+          break;
+        }
+      }
       const eligibility=Entry.status(b,Date.now());
       if (!eligibility.allowed) {
         b.entrySignals = {};
@@ -2591,7 +2606,7 @@ async function step(b) {
       const _elOpen = b.market?.openTime ? (Date.now() - b.market.openTime) / 1000 : 999;
       const _lc = b.lastClosedTrade && b.lastClosedTrade.ticker === b.market?.ticker ? b.lastClosedTrade : null;
       const _reentryOk = !_lc || (_elOpen >= 45 && (Date.now() - _lc.closedAt) >= 20000 && ((_nd > 0 && _nd >= _lc.soldNow + 5) || (_nd < 0 && _nd <= _lc.soldNow - 5)));
-      const _spotAligned = _reentryOk && Math.abs(_nd) >= 14 && Math.abs(_nd) <= 35 && Math.abs(_nd - _kd) <= 12 && ((_nd > 0 && _kd >= 4) || (_nd < 0 && _kd <= -4));
+      const _spotAligned = _reentryOk && Math.abs(_nd) >= 14 && Math.abs(_nd - _kd) <= 15 && ((_nd > 0 && _kd >= 4) || (_nd < 0 && _kd <= -4));
       const _origMinSm = b.smoothRules?.minSmoothPct; if (_elOpen < 25 && b.smoothRules) b.smoothRules.minSmoothPct = Math.min(Number(_origMinSm || 60), 55); const _smHits = _spotAligned ? ['UP', 'DOWN'].map(dir => automaticBuySignal(b, metrics, dir)).filter(r => r && r.passed) : []; if (_origMinSm !== undefined && b.smoothRules) b.smoothRules.minSmoothPct = _origMinSm;
         if (_smHits.length === 1) {
           side = _smHits[0].side;
