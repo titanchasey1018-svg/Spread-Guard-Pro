@@ -2,6 +2,8 @@
 // Crowd Momentum +$1.50 exit rules, pure and testable.
 // Mutates `open` (the trade's running state) exactly as the server used to inline.
 // Returns null to hold, or { action:'SELL', reason, exitKind }.
+// Share of the peak profit the barrier keeps once armed (70% of peak, never below +$1.50).
+const TRAIL_KEEP = 0.70;
 function step(open, { side, bidCents, feeFn, nowMs, fastDrop = true, breakEven = true, stop = true }) {
   const bid = Number(bidCents);
   const hasBid = Number.isFinite(bid) && bid > 0 && open.count > 0;
@@ -21,10 +23,13 @@ function step(open, { side, bidCents, feeFn, nowMs, fastDrop = true, breakEven =
     const fast = fastDrop && ((net <= 0.75) || ((pk - net) >= 0.50 && open.peakRealAt && (nowMs - open.peakRealAt) <= 1200));
     if (fast) return { action: 'SELL', exitKind: 'contract-profit',
       reason: `Crowd Momentum Fast-Drop Barrier (${side}): dropped from +$${pk.toFixed(2)} peak to +$${net.toFixed(2)} net.` };
-    if (net <= 1.50) {
+    // v273: the floor trails the peak. It keeps TRAIL_KEEP of the peak and never drops below +$1.50.
+    const floor = Math.max(1.50, Math.round(pk * TRAIL_KEEP * 100) / 100);
+    open.cm150Barrier = floor;
+    if (net <= floor) {
       open.cm150BreachMs = Number(open.cm150BreachMs || 0) + dtMs;
       if (open.cm150BreachMs >= 3000) return { action: 'SELL', exitKind: 'contract-profit',
-        reason: `Crowd Momentum +$1.50 Barrier (${side}): real bid <= +$1.50 for 3.0s after +$${pk.toFixed(2)} peak (now +$${net.toFixed(2)} net).` };
+        reason: `Crowd Momentum +$1.50 Barrier (${side}): real bid <= +$${floor.toFixed(2)} floor for 3.0s after +$${pk.toFixed(2)} peak (now +$${net.toFixed(2)} net).` };
     } else open.cm150BreachMs = 0;
   } else if (open.cm150BeArmed && breakEven) {
     if (net <= 0.10) {
@@ -49,4 +54,4 @@ function paperFill(px, action, slipCents) {
   if (!Number.isFinite(px)) return px;
   return action === 'buy' ? Math.min(99, px + slip) : Math.max(1, px - slip);
 }
-module.exports = { step, paperFill };
+module.exports = { step, paperFill, TRAIL_KEEP };
