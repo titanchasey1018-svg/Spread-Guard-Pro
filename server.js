@@ -875,7 +875,7 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
   if(action==='buy')checkBuySafety(b,side,count,b.phase!=='MANUAL'||s.nowEntry?.enabled);
   const requirePriceSignal = action === 'buy' && (s.nowEntry?.enabled||b.phase !== 'MANUAL'&&s.entryMethod !== 'spread');
   if (requirePriceSignal) {
-    const signal = automaticBuySignal(b,marketFeed(b).snapshot(b.market?.strike,q.ts),side);
+    const signal = isCrowdMomentum150Profile(b)?{passed:true,side}:automaticBuySignal(b,marketFeed(b).snapshot(b.market?.strike,q.ts),side);
     if (!signal.passed) throw entrySignalChanged(`Automatic buy blocked: ${signal.reason}`);
   }
   if(!(b.smoothRules?.mode==='pure'||(b._smoothInstantLock&&b._smoothInstantLock.side===side&&(Date.now()-b._smoothInstantLock.ts)<=3000)))checkChopBuy();
@@ -2316,7 +2316,7 @@ function updateExitDecision(b,m,side,now){
     const _realQBid = Number(side === 'UP' ? b.quote?.upBid : b.quote?.downBid);
     const _hasVerifiedBid = Number.isFinite(_realQBid) && _realQBid > 0 && b.open.count > 0;
     const _realNet = _hasVerifiedBid
-      ? ((_realQBid / 100) - Number(b.open.avg || 0)) * b.open.count - feeFor(b.open.count, _realQBid / 100)
+      ? ((_realQBid / 100) - Number(b.open.avg || 0)) * b.open.count - Number(b.open.fee || 0) - feeFor(b.open.count, _realQBid / 100)
       : null;
     const _nowMs = Date.now();
     const _dtMs = b.open.cm150LastTick ? Math.min(1000, Math.max(0, _nowMs - b.open.cm150LastTick)) : 0;
@@ -2689,7 +2689,8 @@ async function step(b) {
 
     case 'MONITOR_ENTRY': {
       if (last5) { b.entrySignals = {}; addLog(b, 'Last 5 seconds of session'); b.phase = 'WAIT_NEXT'; addLog(b, 'Waiting for next session'); break; }
-      if (isCrowdMomentum150Profile(b)) {
+      if (activeProfileName(b).startsWith('crowd momentum +$1.50')) {
+        if (!isCrowdMomentum150Profile(b)) { b.entrySignals = {}; break; } // Paper-only: no Live/Demo entries
         if (!b.open && b.position === 0 && b.safetyStatus?.allowed) {
           const _cmSig = evaluateCrowdMomentum150Entry(b, metrics, q);
           if (_cmSig) {
