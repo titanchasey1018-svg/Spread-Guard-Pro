@@ -2380,6 +2380,11 @@ function updateExitDecision(b,m,side,now){
       fastDrop: b.settings?.cm150FastDropEnabled !== false, breakEven: b.settings?.cm150BreakEvenEnabled !== false,
       stop: b.settings?.cm150StopEnabled !== false });
     if (hit) { d.action = hit.action; d.reason = hit.reason; d.exitKind = hit.exitKind; }
+    // The exit phase reads b.guardDecision, not this return value. Store it exactly as the
+    // normal end of this function does, or a SELL decided here is never acted on.
+    if (ExitAudit.observe(b.open, { now, quote: b.quote, decision: d, running: b.running,
+      oldProfitLatched, oldLossLatched, safety: b.settings.safety, mode: b.settings.mode })) persist();
+    b.guard = d.state; b.guardDecision = d;
     return d;
   }
   const _pureWork = isPureWorkProfile(b);
