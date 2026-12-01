@@ -2194,7 +2194,9 @@ function updateExitDecision(b,m,side,now){
   const oldLossLatched=b.open.safetyStop?.dollars===true||b.open.safetyStop?.percent===true;
   const key=`${b.market.ticker}:${side}:${b.open.startedAt||0}`;
   const protectionRules=NowEntry.exitRules(b.settings.rules,b.open.nowEntryConfig);
-  const d=Guard.evaluate(b.guard,b.settings.rules,m,side,key,now);
+  // Crowd Momentum uses only its own exits. A Now-only exit left on in the saved settings must not sell it.
+  const guardRules=cm150ProfileCached(b)?{...b.settings.rules,upNowOnlyEnabled:false,downNowOnlyEnabled:false}:b.settings.rules;
+  const d=Guard.evaluate(b.guard,guardRules,m,side,key,now);
   const lowHigh=NowExit.evaluate(b.lowHighExit,b.settings.nowExit,m,side,key,now,b.running,indexFeed.snapshot(b));
   b.lowHighExit=lowHigh.state;d.lowHigh=lowHigh;
   // Replace only the regular compound exit. Independent now-only and all
