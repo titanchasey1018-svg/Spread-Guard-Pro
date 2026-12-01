@@ -495,7 +495,7 @@ function ledgerSell(b, f, how, observePostBail=recordPostBail) {
   const holdSeconds = Number.isFinite(o.startedAt) ? Math.max(1, Math.round((soldAt - o.startedAt) / 1000)) : null;
   const exitReason = b.guardDecision?.reason || how;
   recordResult(b, { ticker: o.ticker, side: o.side, count: q, entry: c2(o.avg), exit: f.px, how, holdSeconds,
-    entryMin: TradeLog.entryMinutes(o.startedAt, o.ticker === b.market?.ticker ? b.market?.openTime : NaN, o.closeTime), profile: activeProfileName(b), peakNetProfit: o.peakNetProfit ?? null, exitReason, fees: entryFee + f.fee * (q / f.filled), pnl,
+    entryMin: TradeLog.entryMinutes(o.startedAt, o.ticker === b.market?.ticker ? b.market?.openTime : NaN, o.closeTime), profile: activeProfileName(b), cm150Peak: Number.isFinite(o.peakRealNet)?Math.round(o.peakRealNet*100)/100:null, cm150Armed: o.cm150Armed===true, cm150BeArmed: o.cm150BeArmed===true, peakNetProfit: o.peakNetProfit ?? null, exitReason, fees: entryFee + f.fee * (q / f.filled), pnl,
     tradeId:o.tradeId||`${o.mode||b.settings.mode}:${o.ticker}:${o.startedAt||0}`,
     completed,tradePnl:o.realizedPnl,soldNow:sale.now,soldNowAt:soldAt,
     ...(o.entryTally?{entryTally:o.entryTally}:{}),
@@ -535,6 +535,7 @@ async function settleLedger(b) {
       const prevMode = b.settings.mode; b.settings.mode = it.mode || prevMode;
       recordResult(b, { ticker: it.ticker, side: it.side, count: it.count, entry: c2(it.avg), exit: payout ? 1 : 0,
         entryMin: TradeLog.entryMinutes(it.startedAt, NaN, it.closeTime), profile: activeProfileName(b),
+        cm150Peak: Number.isFinite(it.peakRealNet)?Math.round(it.peakRealNet*100)/100:null, cm150Armed: it.cm150Armed===true, cm150BeArmed: it.cm150BeArmed===true,
         how: won ? 'won' : 'lost', fees: it.fee, pnl: payout - it.avg * it.count - it.fee,
         completed:true,tradeId:it.tradeId,
         tradePnl:payout-it.avg*it.count-it.fee+(it.realizedPnl||0),
@@ -2393,6 +2394,7 @@ function updateExitDecision(b,m,side,now){
       fastDrop: b.settings?.cm150FastDropEnabled !== false, breakEven: b.settings?.cm150BreakEvenEnabled !== false,
       stop: b.settings?.cm150StopEnabled !== false });
     if (hit) { d.action = hit.action; d.reason = hit.reason; d.exitKind = hit.exitKind; }
+    if (b.open.cm150Notice) { addLog(b, b.open.cm150Notice, 'info'); b.open.cm150Notice = null; }
     // The exit phase reads b.guardDecision, not this return value. Store it exactly as the
     // normal end of this function does, or a SELL decided here is never acted on.
     if (ExitAudit.observe(b.open, { now, quote: b.quote, decision: d, running: b.running,

@@ -14,8 +14,9 @@ function step(open, { side, bidCents, feeFn, nowMs, fastDrop = true, breakEven =
   const pk = Math.max(Number(open.peakRealNet || 0), net);
   if (pk > Number(open.peakRealNet || 0)) open.peakRealAt = nowMs;
   open.peakRealNet = pk;
-  if (pk >= 0.75) open.cm150BeArmed = true;
-  if (pk >= 1.50) { open.cm150Armed = true; open.cm150Barrier = 1.50; }
+  // Record the first time each protection arms. The server logs and clears open.cm150Notice.
+  if (pk >= 0.75 && !open.cm150BeArmed) { open.cm150BeArmed = true; open.cm150BeArmedAt = nowMs; open.cm150Notice = `Crowd Momentum break-even lock armed (${side}): peak +$${pk.toFixed(2)}, now +$${net.toFixed(2)} net.`; }
+  if (pk >= 1.50 && !open.cm150Armed) { open.cm150Armed = true; open.cm150Barrier = 1.50; open.cm150ArmedAt = nowMs; open.cm150Notice = `Crowd Momentum +$1.50 barrier armed (${side}): peak +$${pk.toFixed(2)}, now +$${net.toFixed(2)} net.`; }
   if (open.cm150Armed) {
     const fast = fastDrop && ((net <= 0.75) || ((pk - net) >= 0.50 && open.peakRealAt && (nowMs - open.peakRealAt) <= 1200));
     if (fast) return { action: 'SELL', exitKind: 'contract-profit',
