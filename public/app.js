@@ -1012,9 +1012,9 @@
     $('contractCounterSummary').textContent=ready?
       `${fmt(data.total)} total · ${data.net===0?'Even flow':`${data.net>0?'UP':'DOWN'} leads by ${fmt(Math.abs(data.net))}`} · as of ${time(data.asOf)}`:
       disconnected?'No current reading while disconnected.':
-      ({empty:'No eligible contracts traded yet.',loading:'Counting from this market’s open…',
+      ({empty:'No eligible contracts traded yet.',loading:data?.pages>0?`Counting from this market’s open… ${data.pages} pages read. The split appears when the count is complete.`:'Counting from this market’s open…',
         'no-market':'Waiting for the current Kalshi market.',
-        incomplete:'Too many trades to verify a complete market count. No partial split shown.',
+        incomplete:'This market has more trades than the 400,000-trade safety limit. No partial split shown.',
         unavailable:'Trade data unavailable or stale. No split shown.'})[data?.status]||'';
   }
   $('showContractCounter').onchange=async e=>{
