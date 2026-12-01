@@ -1664,25 +1664,15 @@ function updateSafetyEntries(b,m,now){
     const upWhy=!f.automaticAllowed?f.blockers:(!upChop.allowed?upChop.reason:upSig.reason);
     const dnWhy=!f.automaticAllowed?f.blockers:(!dnChop.allowed?dnChop.reason:dnSig.reason);
     if (isCrowdMomentum150Profile(b)) {
-      const cs = computeCrowdSentiment(b, m);
+      const cs = b.crowdSentiment || {};
       const el = b.market?.openTime ? ((Date.now() - b.market.openTime) / 60000).toFixed(1) : "0.0";
       const hist = Array.isArray(b.cm150Hist) ? b.cm150Hist : [];
       const ref = hist.find(x => (Date.now() - x.t) >= 4000) || hist;
       const uR = (Number(cs?.upSmoothPct||0) - Number(ref?.up ?? cs?.upSmoothPct ?? 0)).toFixed(1);
       const dR = (Number(cs?.downSmoothPct||0) - Number(ref?.dn ?? cs?.downSmoothPct ?? 0)).toFixed(1);
-      addLog(b, `Scanner status · UP: ${Number(cs?.upSmoothPct||0).toFixed(0)}% (${Number(uR)>=0?"+":""}${uR}%/5s, ask ${b.quote?.upAsk??"--"}¢, ${el}m/5.0m) | DOWN: ${Number(cs?.downSmoothPct||0).toFixed(0)}% (${Number(dR)>=0?"+":""}${dR}%/5s, ask ${b.quote?.downAsk??"--"}¢, bar +$2.50/65% / -$1.85)`);
-    } else {
-      if (isCrowdMomentum150Profile(b)) {
-      const cs = computeCrowdSentiment(b, m);
-      const el = b.market?.openTime ? ((Date.now() - b.market.openTime) / 60000).toFixed(1) : "0.0";
-      const hist = Array.isArray(b.cm150Hist) ? b.cm150Hist : [];
-      const ref = hist.find(x => (Date.now() - x.t) >= 4000) || hist;
-      const uR = (Number(cs?.upSmoothPct||0) - Number(ref?.up ?? cs?.upSmoothPct ?? 0)).toFixed(1);
-      const dR = (Number(cs?.downSmoothPct||0) - Number(ref?.dn ?? cs?.downSmoothPct ?? 0)).toFixed(1);
-      addLog(b, `Scanner status · UP: ${Number(cs?.upSmoothPct||0).toFixed(0)}% (${Number(uR)>=0?"+":""}${uR}%/5s, ask ${b.quote?.upAsk??"--"}¢, ${el}m/5.0m) | DOWN: ${Number(cs?.downSmoothPct||0).toFixed(0)}% (${Number(dR)>=0?"+":""}${dR}%/5s, ask ${b.quote?.downAsk??"--"}¢, bar +$2.50/65% / -$1.85)`);
+      addLog(b, `Scanner status · UP: ${Number(cs?.upSmoothPct||0).toFixed(0)}% (${Number(uR)>=0?"+":""}${uR}%/5s, ask ${b.quote?.upAsk??"--"}¢, ${el}m/5.0m) | DOWN: ${Number(cs?.downSmoothPct||0).toFixed(0)}% (${Number(dR)>=0?"+":""}${dR}%/5s, ask ${b.quote?.downAsk??"--"}¢, bar +$1.50/3s | stop -$1.25/3s)`);
     } else {
       addLog(b,'Scanner status · UP: '+upWhy+' | DOWN: '+dnWhy);
-    }
     }
   }
     const safetyCfg=lateRideSide(b,m)===side?{...b.settings.safety,confirmSeconds:1.5}:{...b.settings.safety,confirmSeconds:Math.min(Number(b.settings.safety?.confirmSeconds||2.5),2.5)};
@@ -1793,7 +1783,7 @@ async function buyWithRetry(b, side) {
         const _lkAsk=Number(side==='UP'?b.quote?.upAsk:b.quote?.downAsk);
         const _lkBid=Number(side==='UP'?b.quote?.upBid:b.quote?.downBid);
         const _lkPriceOk=Number.isFinite(_lkAsk)&&_lkAsk>=_srR.minAsk&&_lkAsk<=_srR.maxAsk&&(!Number.isFinite(_lkBid)||(_lkAsk-_lkBid)<=_srR.maxSpread);
-        const signal = (_lkValid&&_lkPriceOk)?{passed:true,side,reason:'SmoothScore Instant Lock confirmed'}:automaticBuySignal(b,fresh,side);
+        const signal = isCrowdMomentum150Profile(b)?{passed:true,side,reason:'Crowd Momentum +$1.50 confirmed'}:((_lkValid&&_lkPriceOk)?{passed:true,side,reason:'SmoothScore Instant Lock confirmed'}:automaticBuySignal(b,fresh,side));
         if (!signal.passed) {
           addLog(b, `Automatic buy signal no longer agrees: ${signal.reason} No buy sent.`, 'warn');
           return (!b.open&&!b.position)?WATCH_ENTRY:false;
@@ -2054,30 +2044,20 @@ function activeProfileName(b) {
   const hit = list.find(p => p && p.id === b.activeProfileId) || Profiles.active(b, defaultsFor(b));
   return String(hit?.name || '').trim().toLowerCase();
 }
-function activeProfileName(b) {
-  const list = [...(sharedProfiles?.profiles || []), ...(b.profiles || []), ...(Profiles.list(b, defaultsFor(b)) || [])];
-  const hit = list.find(p => p && p.id === b.activeProfileId) || Profiles.active(b, defaultsFor(b));
-  return String(hit?.name || '').trim().toLowerCase();
-}
-function activeProfileName(b) {
-  const list = [...(sharedProfiles?.profiles || []), ...(b.profiles || []), ...(Profiles.list(b, defaultsFor(b)) || [])];
-  const hit = list.find(p => p && p.id === b.activeProfileId) || Profiles.active(b, defaultsFor(b));
-  return String(hit?.name || '').trim().toLowerCase();
-}
 function isPureWorkProfile(b) {
   const nm = activeProfileName(b);
   return nm.startsWith('work 2') && !nm.includes('hybrid') && !nm.includes('full stack');
 }
 function isCrowdMomentum150Profile(b) {
-  return activeProfileName(b).startsWith('crowd momentum +$1.50');
+  return b?.settings?.mode === 'paper' && activeProfileName(b).startsWith('crowd momentum +$1.50');
 }
 function evaluateCrowdMomentum150Entry(b, m, q) {
   if (!isCrowdMomentum150Profile(b) || !b.running || !m?.ready || !q || b.open || b.busy) return null;
   const now = Date.now();
   const elapsedSec = b.market?.openTime ? (now - b.market.openTime) / 1000 : 0;
   const remSec = b.market?.closeTime ? (b.market.closeTime - now) / 1000 : 0;
-  if (elapsedSec < 300 || remSec < 90) return null; // Start at 5.0 minutes, stop 90s before close
-  const cs = computeCrowdSentiment(b, m);
+  if (elapsedSec < 300 || remSec < 90) return null;
+  const cs = b.crowdSentiment || computeCrowdSentiment(b, m);
   const upPct = Number(cs?.upSmoothPct), dnPct = Number(cs?.downSmoothPct);
   if (!Number.isFinite(upPct) || !Number.isFinite(dnPct)) return null;
   b.cm150Hist = Array.isArray(b.cm150Hist) ? b.cm150Hist.filter(x => (now - x.t) <= 8000) : [];
@@ -2085,10 +2065,13 @@ function evaluateCrowdMomentum150Entry(b, m, q) {
   const ref = b.cm150Hist.find(x => (now - x.t) >= 4000) || b.cm150Hist;
   const upRise = upPct - Number(ref?.up ?? upPct);
   const dnRise = dnPct - Number(ref?.dn ?? dnPct);
-  if (upPct > dnPct && upPct >= 60 && upRise >= 3.0 && Number(m.nowDiff) > 5 && Number.isFinite(q.upAsk) && q.upAsk >= 50 && q.upAsk <= 72) {
+  const spotAgreeOn = b.settings?.cm150SpotAgree !== false;
+  const upSpotOk = !spotAgreeOn || Number(m.nowDiff) > 5;
+  const dnSpotOk = !spotAgreeOn || Number(m.nowDiff) < -5;
+  if (upPct > dnPct && upPct >= 60 && upRise >= 3.0 && upSpotOk && Number.isFinite(q.upAsk) && q.upAsk >= 50 && q.upAsk <= 72) {
     return { side: 'UP', reason: `Crowd Momentum UP: ${upPct.toFixed(1)}% (+${upRise.toFixed(1)}%/5s) vs DOWN ${dnPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
   }
-  if (dnPct > upPct && dnPct >= 60 && dnRise >= 3.0 && Number(m.nowDiff) < -5 && Number.isFinite(q.downAsk) && q.downAsk >= 50 && q.downAsk <= 72) {
+  if (dnPct > upPct && dnPct >= 60 && dnRise >= 3.0 && dnSpotOk && Number.isFinite(q.downAsk) && q.downAsk >= 50 && q.downAsk <= 72) {
     return { side: 'DOWN', reason: `Crowd Momentum DOWN: ${dnPct.toFixed(1)}% (+${dnRise.toFixed(1)}%/5s) vs UP ${upPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
   }
   return null;
@@ -2330,40 +2313,46 @@ function updateExitDecision(b,m,side,now){
   let peakFloorHit=_msFloor!==null&&_hasRealBid&&_realDip2&&curNet<=_msFloor;
   if(smoothPureExitHit){d.action='SELL';d.reason=smoothPureExitReason;d.exitKind='smooth-score';return d;}
   if (isCrowdMomentum150Profile(b) && b.open) {
-    const pk150 = Math.max(Number(b.open.peakNet || 0), Number.isFinite(curNet) ? curNet : 0);
-    b.open.peakNet = pk150;
-    if (pk150 >= 2.50) {
-      b.open.cm150Armed = true;
-      const barrier150 = Math.max(1.50, Number((pk150 * 0.65).toFixed(2)));
-      b.open.cm150Barrier = barrier150;
-      const entrySpot = Number(b.open.ballEntryNow), bestSpot = Number(b.open.ballBestNow), curSpot = Number(m?.nowDiff);
-      const peakGain = (Number.isFinite(entrySpot) && Number.isFinite(bestSpot)) ? (side === 'UP' ? bestSpot - entrySpot : entrySpot - bestSpot) : 0;
-      const curGain = (Number.isFinite(entrySpot) && Number.isFinite(curSpot)) ? (side === 'UP' ? curSpot - entrySpot : entrySpot - curSpot) : peakGain;
-      const spotGiveback = peakGain >= 15 && curGain <= (peakGain * 0.45);
-      if (spotGiveback) {
-        d.action = 'SELL';
-        d.reason = `Crowd Momentum +$1.50 Spot-Giveback Failsafe (${side}): spot gave back >55% of +${peakGain.toFixed(0)} surge after +${pk150.toFixed(2)} peak.`;
-        d.exitKind = 'contract-profit';
-        return d;
+    const _realQBid = Number(side === 'UP' ? b.quote?.upBid : b.quote?.downBid);
+    const _hasVerifiedBid = Number.isFinite(_realQBid) && _realQBid > 0 && b.open.count > 0;
+    const _realNet = _hasVerifiedBid
+      ? ((_realQBid / 100) - Number(b.open.avg || 0)) * b.open.count - feeFor(b.open.count, _realQBid / 100)
+      : null;
+    const _nowMs = Date.now();
+    const _dtMs = b.open.cm150LastTick ? Math.min(1000, Math.max(0, _nowMs - b.open.cm150LastTick)) : 0;
+    b.open.cm150LastTick = _nowMs;
+    if (_hasVerifiedBid && Number.isFinite(_realNet)) {
+      const pk150 = Math.max(Number(b.open.peakRealNet || 0), _realNet);
+      b.open.peakRealNet = pk150;
+      if (pk150 >= 1.50) {
+        b.open.cm150Armed = true;
+        b.open.cm150Barrier = 1.50;
       }
-      if (!Number.isFinite(curNet) || curNet <= barrier150) {
-        b.open.cm150BreachSince = b.open.cm150BreachSince || Date.now();
-        const heldBreachMs = Date.now() - b.open.cm150BreachSince;
-        if (heldBreachMs >= 3000) {
+      if (b.open.cm150Armed) {
+        if (_realNet <= 1.50) {
+          b.open.cm150BreachMs = Number(b.open.cm150BreachMs || 0) + _dtMs;
+          if (b.open.cm150BreachMs >= 3000) {
+            d.action = 'SELL';
+            d.reason = `Crowd Momentum +$1.50 Barrier (${side}): real bid <= +$1.50 for 3.0s after +$${pk150.toFixed(2)} peak (now +$${_realNet.toFixed(2)} net).`;
+            d.exitKind = 'contract-profit';
+            return d;
+          }
+        } else {
+          b.open.cm150BreachMs = 0;
+        }
+      }
+      const stopOn = b.settings?.cm150StopEnabled !== false;
+      if (stopOn && _realNet <= -1.25) {
+        b.open.cm150StopMs = Number(b.open.cm150StopMs || 0) + _dtMs;
+        if (b.open.cm150StopMs >= 3000) {
           d.action = 'SELL';
-          d.reason = `Crowd Momentum +$1.50 Barrier (${side}): held <= +$${barrier150.toFixed(2)} for 3.0s after +${pk150.toFixed(2)} peak (now ${Number.isFinite(curNet) ? '+$' + curNet.toFixed(2) : 'stale bid'}).`;
-          d.exitKind = 'contract-profit';
+          d.reason = `Crowd Momentum -$1.25 Stop (${side}): real bid <= -$1.25 for 3.0s (now ${_realNet.toFixed(2)} net).`;
+          d.exitKind = 'contract-loss';
           return d;
         }
-      } else if (curNet > barrier150 + 0.08) {
-        b.open.cm150BreachSince = null;
+      } else {
+        b.open.cm150StopMs = 0;
       }
-    }
-    if (Number.isFinite(curNet) && curNet <= -1.25) {
-      d.action = 'SELL';
-      d.reason = `Crowd Momentum protective stop (${side}): ${curNet.toFixed(2)} net.`;
-      d.exitKind = 'contract-loss';
-      return d;
     }
     return d;
   }
@@ -2738,12 +2727,6 @@ async function step(b) {
       if(!b.safetyStatus.allowed){b.entrySignals={};break;}
       const up = q?.upAsk, down = q?.downAsk;
       let side;
-      const _cm150Sig = evaluateCrowdMomentum150Entry(b, metrics, q);
-      if (_cm150Sig) {
-        addLog(b, _cm150Sig.reason, 'info');
-        await buyWithRetry(b, _cm150Sig.side);
-        return;
-      }
       const _tmSig = evaluateTwoMinuteWarningEntry(b, metrics, q);
       if (_tmSig && !b.open && b.position === 0) {
         addLog(b, _tmSig.reason, 'accent');
