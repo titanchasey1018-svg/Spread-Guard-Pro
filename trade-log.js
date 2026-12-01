@@ -1,8 +1,10 @@
 'use strict';
+const EntryTally = require('./entry-tally');
 // Read-only trade log: groups closed trades by entry time and entry ask price.
 const TIME = [['<5.0m', 0, 5], ['5-7m', 5, 7], ['7-10m', 7, 10], ['10-13.5m', 10, 13.5], ['13.5m+', 13.5, 99]];
 const ASK = [['<48c', 0, 48], ['48-55c', 48, 55], ['55-62c', 55, 62], ['62-70c', 62, 70], ['70-78c', 70, 78], ['>78c', 78, 101]];
 const MIN_SAMPLE = 10;
+const TALLY = ['with tally, with favorite', 'with tally, against favorite', 'against tally, with favorite', 'against tally, against favorite', 'unknown'];
 
 // Minutes into the 15-minute market when the buy happened.
 function entryMinutes(startedAt, openMs, closeMs) {
@@ -28,9 +30,10 @@ function trades(history, { mode, profile } = {}) {
     if (mode && r.mode && r.mode !== mode) continue;
     if (profile && !String(r.profile || '').toLowerCase().includes(String(profile).toLowerCase())) continue;
     const id = r.tradeId || `${r.ticker}:${r.at}`;
-    const t = map.get(id) || { id, pnl: 0, fees: 0, entry: r.entry, entryMin: r.entryMin ?? null, exit: exitKind(r), at: r.at, count: 0 };
+    const t = map.get(id) || { id, pnl: 0, fees: 0, entry: r.entry, entryMin: r.entryMin ?? null, exit: exitKind(r), at: r.at, count: 0, tally: EntryTally.label(r.entryTally) };
     t.pnl += r.pnl; t.fees += r.fees || 0; t.at = r.at; t.exit = exitKind(r);
     if (t.entryMin == null && r.entryMin != null) t.entryMin = r.entryMin;
+    if (t.tally === 'unknown' && r.entryTally) t.tally = EntryTally.label(r.entryTally);
     t.count += r.count || 0;
     map.set(id, t);
   }
@@ -53,13 +56,14 @@ function report(history, opts = {}) {
   const kinds = [...new Set(ts.map(t => t.exit))].sort();
   return { total: stats(ts), byEntryTime: group(ts, TIME, t => t.entryMin),
     byAskPrice: group(ts, ASK, t => (Number.isFinite(t.entry) ? t.entry * 100 : null)),
+    byTally: TALLY.map(k => ({ label: k, ...stats(ts.filter(t => t.tally === k)) })),
     byExit: kinds.map(k => ({ label: k, ...stats(ts.filter(t => t.exit === k)) })), minSample: MIN_SAMPLE };
 }
 function text(rep) {
   const line = r => `${r.label.padEnd(14)}${String(r.n).padStart(4)}  win ${r.winPct == null ? '  - ' : String(r.winPct).padStart(5) + '%'}  net ${(r.pnl >= 0 ? '+' : '-') + '$' + Math.abs(r.pnl).toFixed(2)}`
     .padEnd(52) + `  avg ${r.avg == null ? '-' : (r.avg >= 0 ? '+' : '-') + '$' + Math.abs(r.avg).toFixed(2)}${r.lowSample && r.n ? '  (low sample)' : ''}`;
   const sec = (title, rows) => [title, ...rows.filter(r => r.n).map(line), ''].join('\n');
-  return [`TOTAL\n${line({ label: 'all trades', ...rep.total })}\n`, sec('BY ENTRY TIME', rep.byEntryTime), sec('BY ENTRY ASK', rep.byAskPrice), sec('BY EXIT', rep.byExit),
+  return [`TOTAL\n${line({ label: 'all trades', ...rep.total })}\n`, sec('BY ENTRY TIME', rep.byEntryTime), sec('BY ENTRY ASK', rep.byAskPrice), sec('BY TALLY AND PRICE FAVORITE', rep.byTally), sec('BY EXIT', rep.byExit),
     `Groups under ${rep.minSample} trades are marked low sample. Do not change rules from them.`].join('\n');
 }
 module.exports = { entryMinutes, exitKind, trades, report, text, MIN_SAMPLE };

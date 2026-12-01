@@ -17,6 +17,7 @@ const EntryWindow = require('./public/entry-window');
 const Cm150 = require('./cm150');
 const Cm150Exit = require('./cm150-exit');
 const TradeLog = require('./trade-log');
+const EntryTally = require('./entry-tally');
 const LowHighSpread = require('./public/low-high-spread');
 const Buy = require('./public/buy-signal');
 const NowEntry = require('./public/now-entry-engine');
@@ -450,6 +451,11 @@ function ledgerBuy(b, f) {
     const m=marketFeed(b).snapshot(b.market.strike,b.quote?.ts);
     b.open.entryNow=m.ready&&Number.isFinite(m.nowDiff)?m.nowDiff:null;
     try{annotateVolatilityEntry(b);}catch{} // Never interrupt bookkeeping for a fill.
+    try{ // Read-only record of the contract tally and price favorite at entry.
+      const tl=EntryTally.build(side,b.showContractCounter?contractCounter.snapshot(envOf(b),b.market):null,b.quote,Date.now());
+      if(tl){b.open.entryTally=tl;
+        addLog(b,`Entry tally: ${EntryTally.label(tl)}`+(tl.tallyUpPct==null?' (tally not available; turn on Show live contract flow)':` (UP ${tl.tallyUpPct}% / DOWN ${tl.tallyDownPct}%, ask UP ${tl.upAsk??'-'} / DOWN ${tl.downAsk??'-'})`)+'.');}
+    }catch{}
     if(b.settings.lineTrail?.[(side==='yes'?'up':'down')+'Enabled']===true)
       b.open.lineTarget=b.market.strike;
     const following=Following.validate(b.settings.following);
@@ -492,6 +498,7 @@ function ledgerSell(b, f, how, observePostBail=recordPostBail) {
     entryMin: TradeLog.entryMinutes(o.startedAt, o.ticker === b.market?.ticker ? b.market?.openTime : NaN, o.closeTime), profile: activeProfileName(b), peakNetProfit: o.peakNetProfit ?? null, exitReason, fees: entryFee + f.fee * (q / f.filled), pnl,
     tradeId:o.tradeId||`${o.mode||b.settings.mode}:${o.ticker}:${o.startedAt||0}`,
     completed,tradePnl:o.realizedPnl,soldNow:sale.now,soldNowAt:soldAt,
+    ...(o.entryTally?{entryTally:o.entryTally}:{}),
     ...(o.entryNowChop?{entryNowChop:o.entryNowChop}:{}),
     ...(o.entryVolatility?{entryVolatility:o.entryVolatility}:{}),
     entryProfile: o.entryProfile || null, exitSettings: Profiles.snapshot(b.settings),exitAudit });
@@ -531,6 +538,7 @@ async function settleLedger(b) {
         how: won ? 'won' : 'lost', fees: it.fee, pnl: payout - it.avg * it.count - it.fee,
         completed:true,tradeId:it.tradeId,
         tradePnl:payout-it.avg*it.count-it.fee+(it.realizedPnl||0),
+        ...(it.entryTally?{entryTally:it.entryTally}:{}),
         ...(it.entryNowChop?{entryNowChop:it.entryNowChop}:{}),
         ...(it.entryVolatility?{entryVolatility:it.entryVolatility}:{}),
         entryProfile: it.entryProfile || null,
