@@ -2101,8 +2101,8 @@ function cm150ProfileCached(b) {
 }
 // Decision log: at most one line per 5s, only when a side is within one check of a buy.
 // It reads the same inputs the buy decision uses and never changes the decision.
-function cm150Diag(b, inp, busy, now) {
-  const text = Cm150.nearMiss(inp, { busy });
+function cm150Diag(b, inp, now) {
+  const text = Cm150.nearMiss(inp);
   if (!text || now - Number(b._cm150DiagAt || 0) < 5000) return;
   b._cm150DiagAt = now;
   const last = Number(b._cm150LastGap), mx = Number(b._cm150MaxGap);
@@ -2110,6 +2110,8 @@ function cm150Diag(b, inp, busy, now) {
   b._cm150MaxGap = 0;
 }
 function evaluateCrowdMomentum150Entry(b, m, q) {
+  // Do not test b.busy here: the main loop sets busy=true around every step(), so inside
+  // step() it is always true and would block every buy. The loop never runs two steps at once.
   if (!isCrowdMomentum150Profile(b) || !b.running || !m?.ready || !q || b.open) return null;
   const now = Date.now();
   if (Number.isFinite(b._cm150EvalAt)) {
@@ -2131,8 +2133,7 @@ function evaluateCrowdMomentum150Entry(b, m, q) {
   const inp = { upPct, dnPct, upRise, dnRise, upAsk: Number(q.upAsk), downAsk: Number(q.downAsk),
     nowDiff: m.nowDiff, spotAgree: b.settings?.cm150SpotAgree };
   const side = Cm150.entrySide(inp);
-  if (b.busy) { cm150Diag(b, inp, true, now); return null; }
-  if (!side) cm150Diag(b, inp, false, now);
+  if (!side) cm150Diag(b, inp, now);
   if (side === 'UP') return { side, reason: `Crowd Momentum UP: ${upPct.toFixed(1)}% (+${upRise.toFixed(1)}%/2.5s) vs DOWN ${dnPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
   if (side === 'DOWN') return { side, reason: `Crowd Momentum DOWN: ${dnPct.toFixed(1)}% (+${dnRise.toFixed(1)}%/2.5s) vs UP ${upPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
   return null;
