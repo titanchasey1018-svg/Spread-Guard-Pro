@@ -14,7 +14,8 @@ function smoothStep(prev, ticker, rawUp, rawDn, now, tauFastSec = 2, tauSlowSec 
     upSlow: slowUp + as * (rawUp - slowUp), downSlow: slowDn + as * (rawDn - slowDn) };
 }
 
-const ENTRY = Object.freeze({ minPct: 60, maxPct: 97, minRise: 2.0, minAsk: 48, maxAsk: 78, spotCushion: 5 });
+// v272 test: enter only 8 to 10 minutes into the market (was 5 minutes onward).
+const ENTRY = Object.freeze({ startSec: 480, endSec: 600, minPct: 60, maxPct: 97, minRise: 2.0, minAsk: 48, maxAsk: 78, spotCushion: 5 });
 
 // Checklist for one side. entrySide() and the dashboard matrix both use this,
 // so the panel cannot disagree with the buy decision.
@@ -26,7 +27,7 @@ function sideChecks(side, p) {
   const f1 = v => (Number.isFinite(v) ? v.toFixed(1) : '--');
   const checks = [];
   if (Number.isFinite(p.elapsedSec) && Number.isFinite(p.remSec))
-    checks.push({ label: 'Window (5.0m in, 90s+ left)', pass: p.elapsedSec >= 300 && p.remSec >= 90, val: `${(p.elapsedSec / 60).toFixed(1)}m / ${Math.round(p.remSec)}s` });
+    checks.push({ label: `Window (${(c.startSec / 60).toFixed(1)}-${(c.endSec / 60).toFixed(1)}m in, 90s+ left)`, pass: p.elapsedSec >= c.startSec && p.elapsedSec <= c.endSec && p.remSec >= 90, val: `${(p.elapsedSec / 60).toFixed(1)}m / ${Math.round(p.remSec)}s` });
   checks.push({ label: `${side} leads the other side`, pass: Number.isFinite(pct) && Number.isFinite(other) && pct > other, val: `${f1(pct)}% vs ${f1(other)}%` });
   checks.push({ label: `${side} score ${c.minPct}-${c.maxPct}%`, pass: Number.isFinite(pct) && pct >= c.minPct && pct <= c.maxPct, val: `${f1(pct)}%` });
   checks.push({ label: `${side} rise >= +${c.minRise.toFixed(1)} (2.5s)`, pass: Number.isFinite(rise) && rise >= c.minRise, val: Number.isFinite(rise) ? `${rise >= 0 ? '+' : ''}${rise.toFixed(1)}` : '--' });

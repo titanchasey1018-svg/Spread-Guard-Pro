@@ -70,8 +70,8 @@ test('matrix window check only appears when timing is given', () => {
   assert.equal(sideChecks('UP', base).checks.some(c => /Window/.test(c.label)), false);
   const w = sideChecks('UP', { ...base, elapsedSec: 200, remSec: 700 });
   assert.equal(w.allPass, false);
-  assert.equal(sideChecks('UP', { ...base, elapsedSec: 400, remSec: 500 }).allPass, true);
-  assert.equal(sideChecks('UP', { ...base, elapsedSec: 400, remSec: 60 }).allPass, false);
+  assert.equal(sideChecks('UP', { ...base, elapsedSec: 500, remSec: 400 }).allPass, true);
+  assert.equal(sideChecks('UP', { ...base, elapsedSec: 500, remSec: 60 }).allPass, false);
 });
 test('spot check is dropped when spot-agree is off', () => {
   assert.equal(sideChecks('UP', { ...base, spotAgree: false }).checks.some(c => /Spot/.test(c.label)), false);
