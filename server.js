@@ -1672,7 +1672,17 @@ function updateSafetyEntries(b,m,now){
       const dR = (Number(cs?.downSmoothPct||0) - Number(ref?.dn ?? cs?.downSmoothPct ?? 0)).toFixed(1);
       addLog(b, `Scanner status · UP: ${Number(cs?.upSmoothPct||0).toFixed(0)}% (${Number(uR)>=0?"+":""}${uR}%/5s, ask ${b.quote?.upAsk??"--"}¢, ${el}m/5.0m) | DOWN: ${Number(cs?.downSmoothPct||0).toFixed(0)}% (${Number(dR)>=0?"+":""}${dR}%/5s, ask ${b.quote?.downAsk??"--"}¢, bar +$2.50/65% / -$1.85)`);
     } else {
+      if (isCrowdMomentum150Profile(b)) {
+      const cs = computeCrowdSentiment(b, m);
+      const el = b.market?.openTime ? ((Date.now() - b.market.openTime) / 60000).toFixed(1) : "0.0";
+      const hist = Array.isArray(b.cm150Hist) ? b.cm150Hist : [];
+      const ref = hist.find(x => (Date.now() - x.t) >= 4000) || hist;
+      const uR = (Number(cs?.upSmoothPct||0) - Number(ref?.up ?? cs?.upSmoothPct ?? 0)).toFixed(1);
+      const dR = (Number(cs?.downSmoothPct||0) - Number(ref?.dn ?? cs?.downSmoothPct ?? 0)).toFixed(1);
+      addLog(b, `Scanner status · UP: ${Number(cs?.upSmoothPct||0).toFixed(0)}% (${Number(uR)>=0?"+":""}${uR}%/5s, ask ${b.quote?.upAsk??"--"}¢, ${el}m/5.0m) | DOWN: ${Number(cs?.downSmoothPct||0).toFixed(0)}% (${Number(dR)>=0?"+":""}${dR}%/5s, ask ${b.quote?.downAsk??"--"}¢, bar +$2.50/65% / -$1.85)`);
+    } else {
       addLog(b,'Scanner status · UP: '+upWhy+' | DOWN: '+dnWhy);
+    }
     }
   }
     const safetyCfg=lateRideSide(b,m)===side?{...b.settings.safety,confirmSeconds:1.5}:{...b.settings.safety,confirmSeconds:Math.min(Number(b.settings.safety?.confirmSeconds||2.5),2.5)};
@@ -2690,6 +2700,18 @@ async function step(b) {
 
     case 'MONITOR_ENTRY': {
       if (last5) { b.entrySignals = {}; addLog(b, 'Last 5 seconds of session'); b.phase = 'WAIT_NEXT'; addLog(b, 'Waiting for next session'); break; }
+      if (isCrowdMomentum150Profile(b)) {
+        if (!b.open && b.position === 0 && b.safetyStatus?.allowed) {
+          const _cmSig = evaluateCrowdMomentum150Entry(b, metrics, q);
+          if (_cmSig) {
+            addLog(b, _cmSig.reason, 'accent');
+            b.phase = 'BUYING';
+            const okCm = await buyWithRetry(b, _cmSig.side);
+            b.phase = (okCm === true && b.open) ? 'MONITOR_EXIT' : 'MONITOR_ENTRY';
+          }
+        }
+        break;
+      }
       if (b.settings?.twoMinuteWarning?.enabled && !b.open && b.position === 0 && b.safetyStatus?.allowed) {
         const _tmEarly = evaluateTwoMinuteWarningEntry(b, metrics, q);
         if (_tmEarly) {
