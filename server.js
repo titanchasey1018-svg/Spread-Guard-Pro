@@ -1460,10 +1460,10 @@ function computeCrowdSentiment(b,m){
   if (!b._smoothScore || b._smoothScore.ticker !== tkr) {
     b._smoothScore = { ticker: tkr, up: rawUp, down: rawDn, upSlow: rawUp, downSlow: rawDn };
   } else {
-    b._smoothScore.up = b._smoothScore.up + 0.85 * (rawUp - b._smoothScore.up);
-    b._smoothScore.down = b._smoothScore.down + 0.85 * (rawDn - b._smoothScore.down);
-    b._smoothScore.upSlow = (b._smoothScore.upSlow ?? rawUp) + 0.18 * (rawUp - (b._smoothScore.upSlow ?? rawUp));
-    b._smoothScore.downSlow = (b._smoothScore.downSlow ?? rawDn) + 0.18 * (rawDn - (b._smoothScore.downSlow ?? rawDn));
+    b._smoothScore.up = b._smoothScore.up + 0.94 * (rawUp - b._smoothScore.up);
+    b._smoothScore.down = b._smoothScore.down + 0.94 * (rawDn - b._smoothScore.down);
+    b._smoothScore.upSlow = (b._smoothScore.upSlow ?? rawUp) + 0.40 * (rawUp - (b._smoothScore.upSlow ?? rawUp));
+    b._smoothScore.downSlow = (b._smoothScore.downSlow ?? rawDn) + 0.40 * (rawDn - (b._smoothScore.downSlow ?? rawDn));
   }
   const upSmoothPct = +b._smoothScore.up.toFixed(1);
   const downSmoothPct = +b._smoothScore.down.toFixed(1);
@@ -2062,7 +2062,7 @@ function evaluateCrowdMomentum150Entry(b, m, q) {
   if (!Number.isFinite(upPct) || !Number.isFinite(dnPct)) return null;
   b.cm150Hist = Array.isArray(b.cm150Hist) ? b.cm150Hist.filter(x => (now - x.t) <= 8000) : [];
   b.cm150Hist.push({ t: now, up: upPct, dn: dnPct });
-  const ref = b.cm150Hist.find(x => (now - x.t) >= 4000) || b.cm150Hist[0];
+  const ref = b.cm150Hist.find(x => (now - x.t) >= 2500) || b.cm150Hist[0];
   const upRise = upPct - Number(ref?.up ?? upPct);
   const dnRise = dnPct - Number(ref?.dn ?? dnPct);
   const spotAgreeOn = b.settings?.cm150SpotAgree !== false;
