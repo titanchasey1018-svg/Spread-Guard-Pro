@@ -1,0 +1,65 @@
+'use strict';
+// Read-only trade log: groups closed trades by entry time and entry ask price.
+const TIME = [['<5.0m', 0, 5], ['5-7m', 5, 7], ['7-10m', 7, 10], ['10-13.5m', 10, 13.5], ['13.5m+', 13.5, 99]];
+const ASK = [['<48c', 0, 48], ['48-55c', 48, 55], ['55-62c', 55, 62], ['62-70c', 62, 70], ['70-78c', 70, 78], ['>78c', 78, 101]];
+const MIN_SAMPLE = 10;
+
+// Minutes into the 15-minute market when the buy happened.
+function entryMinutes(startedAt, openMs, closeMs) {
+  const open = Number.isFinite(openMs) ? openMs : (Number.isFinite(closeMs) ? closeMs - 900000 : NaN);
+  if (!Number.isFinite(startedAt) || !Number.isFinite(open)) return null;
+  const m = (startedAt - open) / 60000;
+  return m >= -1 && m <= 16 ? Math.round(m * 100) / 100 : null;
+}
+function exitKind(r) {
+  const t = String(r.exitReason || r.how || '');
+  if (/^(won|lost)$/.test(r.how)) return 'settled';
+  if (/Fast-Drop/i.test(t)) return 'fast-drop';
+  if (/Break-Even/i.test(t)) return 'break-even';
+  if (/\+\$1\.50 Barrier/i.test(t)) return 'barrier +1.50';
+  if (/-\$1\.25 Stop/i.test(t)) return 'stop -1.25';
+  return 'other';
+}
+// One row per trade: partial sells share a tradeId and are summed.
+function trades(history, { mode, profile } = {}) {
+  const map = new Map();
+  for (const r of history || []) {
+    if (!r || !Number.isFinite(r.pnl)) continue;
+    if (mode && r.mode && r.mode !== mode) continue;
+    if (profile && !String(r.profile || '').toLowerCase().includes(String(profile).toLowerCase())) continue;
+    const id = r.tradeId || `${r.ticker}:${r.at}`;
+    const t = map.get(id) || { id, pnl: 0, fees: 0, entry: r.entry, entryMin: r.entryMin ?? null, exit: exitKind(r), at: r.at, count: 0 };
+    t.pnl += r.pnl; t.fees += r.fees || 0; t.at = r.at; t.exit = exitKind(r);
+    if (t.entryMin == null && r.entryMin != null) t.entryMin = r.entryMin;
+    t.count += r.count || 0;
+    map.set(id, t);
+  }
+  return [...map.values()];
+}
+function stats(list) {
+  const n = list.length, wins = list.filter(t => t.pnl > 0.005).length;
+  const pnl = list.reduce((a, t) => a + t.pnl, 0), fees = list.reduce((a, t) => a + t.fees, 0);
+  const r2 = x => Math.round(x * 100) / 100;
+  return { n, wins, winPct: n ? Math.round(1000 * wins / n) / 10 : null, pnl: r2(pnl), avg: n ? r2(pnl / n) : null, fees: r2(fees), lowSample: n < MIN_SAMPLE };
+}
+function group(ts, defs, key) {
+  const rows = defs.map(([label, lo, hi]) => ({ label, ...stats(ts.filter(t => { const v = key(t); return v != null && v >= lo && v < hi; })) }));
+  const none = ts.filter(t => key(t) == null);
+  if (none.length) rows.push({ label: 'unknown', ...stats(none) });
+  return rows;
+}
+function report(history, opts = {}) {
+  const ts = trades(history, opts);
+  const kinds = [...new Set(ts.map(t => t.exit))].sort();
+  return { total: stats(ts), byEntryTime: group(ts, TIME, t => t.entryMin),
+    byAskPrice: group(ts, ASK, t => (Number.isFinite(t.entry) ? t.entry * 100 : null)),
+    byExit: kinds.map(k => ({ label: k, ...stats(ts.filter(t => t.exit === k)) })), minSample: MIN_SAMPLE };
+}
+function text(rep) {
+  const line = r => `${r.label.padEnd(14)}${String(r.n).padStart(4)}  win ${r.winPct == null ? '  - ' : String(r.winPct).padStart(5) + '%'}  net ${(r.pnl >= 0 ? '+' : '-') + '$' + Math.abs(r.pnl).toFixed(2)}`
+    .padEnd(52) + `  avg ${r.avg == null ? '-' : (r.avg >= 0 ? '+' : '-') + '$' + Math.abs(r.avg).toFixed(2)}${r.lowSample && r.n ? '  (low sample)' : ''}`;
+  const sec = (title, rows) => [title, ...rows.filter(r => r.n).map(line), ''].join('\n');
+  return [`TOTAL\n${line({ label: 'all trades', ...rep.total })}\n`, sec('BY ENTRY TIME', rep.byEntryTime), sec('BY ENTRY ASK', rep.byAskPrice), sec('BY EXIT', rep.byExit),
+    `Groups under ${rep.minSample} trades are marked low sample. Do not change rules from them.`].join('\n');
+}
+module.exports = { entryMinutes, exitKind, trades, report, text, MIN_SAMPLE };

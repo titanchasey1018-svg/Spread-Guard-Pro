@@ -15,6 +15,7 @@ const feed = require('./market-data');
 const Entry = require('./entry-policy');
 const EntryWindow = require('./public/entry-window');
 const Cm150 = require('./cm150');
+const TradeLog = require('./trade-log');
 const LowHighSpread = require('./public/low-high-spread');
 const Buy = require('./public/buy-signal');
 const NowEntry = require('./public/now-entry-engine');
@@ -486,7 +487,8 @@ function ledgerSell(b, f, how, observePostBail=recordPostBail) {
   const exitAudit=ExitAudit.fill(o,{now:soldAt,count:q,price:f.px,pnl,completed,mode:b.settings.mode});
   const holdSeconds = Number.isFinite(o.startedAt) ? Math.max(1, Math.round((soldAt - o.startedAt) / 1000)) : null;
   const exitReason = b.guardDecision?.reason || how;
-  recordResult(b, { ticker: o.ticker, side: o.side, count: q, entry: c2(o.avg), exit: f.px, how, holdSeconds, peakNetProfit: o.peakNetProfit ?? null, exitReason, fees: entryFee + f.fee * (q / f.filled), pnl,
+  recordResult(b, { ticker: o.ticker, side: o.side, count: q, entry: c2(o.avg), exit: f.px, how, holdSeconds,
+    entryMin: TradeLog.entryMinutes(o.startedAt, o.ticker === b.market?.ticker ? b.market?.openTime : NaN, o.closeTime), profile: activeProfileName(b), peakNetProfit: o.peakNetProfit ?? null, exitReason, fees: entryFee + f.fee * (q / f.filled), pnl,
     tradeId:o.tradeId||`${o.mode||b.settings.mode}:${o.ticker}:${o.startedAt||0}`,
     completed,tradePnl:o.realizedPnl,soldNow:sale.now,soldNowAt:soldAt,
     ...(o.entryNowChop?{entryNowChop:o.entryNowChop}:{}),
@@ -524,6 +526,7 @@ async function settleLedger(b) {
       b.pendingSettle = b.pendingSettle.filter((x) => x !== it);
       const prevMode = b.settings.mode; b.settings.mode = it.mode || prevMode;
       recordResult(b, { ticker: it.ticker, side: it.side, count: it.count, entry: c2(it.avg), exit: payout ? 1 : 0,
+        entryMin: TradeLog.entryMinutes(it.startedAt, NaN, it.closeTime), profile: activeProfileName(b),
         how: won ? 'won' : 'lost', fees: it.fee, pnl: payout - it.avg * it.count - it.fee,
         completed:true,tradeId:it.tradeId,
         tradePnl:payout-it.avg*it.count-it.fee+(it.realizedPnl||0),
@@ -3194,6 +3197,12 @@ const server = http.createServer(async (req, res) => {
       return send(res,200,publicState(b));
     }
 
+    // Read-only. /api/trade-log?profile=crowd&format=text  (mode defaults to the current mode)
+    if (url.pathname === '/api/trade-log' && req.method === 'GET') {
+      const rep = TradeLog.report(b.history, { mode: url.searchParams.get('mode') || b.settings.mode, profile: url.searchParams.get('profile') || '' });
+      if (url.searchParams.get('format') === 'text') { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(TradeLog.text(rep) + '\n'); }
+      return send(res, 200, rep);
+    }
     if (url.pathname === '/api/exit-audit' && req.method === 'GET') {
       const tradeId=url.searchParams.get('tradeId');
       if(!tradeId||tradeId.length>200)return send(res,400,{error:'A valid tradeId is required.'});
