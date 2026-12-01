@@ -43,10 +43,15 @@ test('the normal end of the function stores its decision', () => {
   const last = returns.at(-1);
   assert.ok(stored(last), last.line);
 });
-test('SmoothScore pure-profile exit stores its SELL before returning', { todo: 'Open defect found in the v269 audit: this return skips the store, so the exit never sells.' }, () => {
-  const r = find(/smoothPureExitHit\)\s*\{/);
-  assert.equal(r.length, 1);
-  assert.ok(stored(r[0]), 'SmoothScore exit return does not store b.guardDecision');
+test('SmoothScore pure-profile exit stores its SELL before returning (fixed in v271)', () => {
+  const i = body.indexOf('if(smoothPureExitHit&&');
+  assert.ok(i >= 0, 'SmoothScore exit block not found');
+  const block = body.slice(i, body.indexOf('return d;', i) + 9);
+  assert.match(block, /b\.guardDecision=d/);
+  assert.match(block, /d\.exitKind='smooth-score'/);
+});
+test('SmoothScore exit leaves Crowd Momentum to its own exits', () => {
+  assert.match(body, /smoothPureExitHit&&!isCrowdMomentum150Profile\(b\)/);
 });
 test('2-Minute Warning bailout SELL is stored before returning', { todo: 'Open defect found in the v269 audit: this return skips the store, so the bailout never sells.' }, () => {
   const r = find(/two-min-bailout/);
@@ -60,7 +65,7 @@ test('2-Minute Warning HOLD decisions are stored so a stale decision cannot ling
 });
 test('no new unstored decision return appears without review', () => {
   const unstored = returns.filter(r => !stored(r)).map(r => r.line.trim().slice(0, 60));
-  assert.equal(unstored.length, 4, 'Unstored decision returns changed. Known: SmoothScore exit and three 2-Minute Warning returns.\n' + unstored.join('\n'));
+  assert.equal(unstored.length, 3, 'Unstored decision returns changed. Known: three 2-Minute Warning returns.\n' + unstored.join('\n'));
 });
 test('the exit phase reads b.guardDecision, not the return value', () => {
   const mon = src.slice(src.indexOf("case 'MONITOR_EXIT'"), src.indexOf("case 'MONITOR_EXIT'") + 6000);
