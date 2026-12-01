@@ -76,3 +76,23 @@ test('matrix window check only appears when timing is given', () => {
 test('spot check is dropped when spot-agree is off', () => {
   assert.equal(sideChecks('UP', { ...base, spotAgree: false }).checks.some(c => /Spot/.test(c.label)), false);
 });
+
+const { nearMiss } = require('../cm150');
+test('nearMiss names the single failing check', () => {
+  const t = nearMiss({ ...base, upRise: 1.4 });
+  assert.match(t, /UP blocked by UP rise/);
+  assert.match(t, /\+1\.4/);
+});
+test('nearMiss says ALL PASS, and flags a busy bot', () => {
+  assert.match(nearMiss(base), /UP ALL PASS(?! but)/);
+  assert.match(nearMiss(base, { busy: true }), /ALL PASS but bot busy/);
+});
+test('nearMiss is silent when nothing is close', () => {
+  assert.equal(nearMiss({ upPct: 40, dnPct: 40, upRise: 0, dnRise: 0, upAsk: 20, downAsk: 90, nowDiff: 0 }), null);
+});
+test('nearMiss never disagrees with entrySide', () => {
+  for (const c of [base, { ...base, upRise: 0 }, { ...base, upAsk: 90 }]) {
+    const t = nearMiss(c) || '';
+    assert.equal(/UP ALL PASS/.test(t), entrySide(c) === 'UP');
+  }
+});

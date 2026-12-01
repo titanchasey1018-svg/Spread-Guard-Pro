@@ -41,4 +41,16 @@ function entrySide(p) {
   if (d.allPass) return 'DOWN';
   return null;
 }
-module.exports = { smoothStep, entrySide, sideChecks, ENTRY };
+// One-line explanation of how close each side is to a buy. Returns null when
+// both sides fail more than one check (nothing worth logging).
+function nearMiss(p, { busy = false } = {}) {
+  const say = r => {
+    if (r.allPass) return busy ? 'ALL PASS but bot busy, no buy' : 'ALL PASS';
+    const bad = r.checks.filter(c => !c.pass);
+    return bad.length === 1 ? `blocked by ${bad[0].label} (now ${bad[0].val})` : null;
+  };
+  const u = say(sideChecks('UP', p)), d = say(sideChecks('DOWN', p));
+  if (!u && !d) return null;
+  return `UP ${u || 'more than 1 check fails'} | DOWN ${d || 'more than 1 check fails'}`;
+}
+module.exports = { smoothStep, entrySide, sideChecks, nearMiss, ENTRY };
