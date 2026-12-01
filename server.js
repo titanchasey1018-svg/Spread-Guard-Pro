@@ -15,6 +15,7 @@ const feed = require('./market-data');
 const Entry = require('./entry-policy');
 const EntryWindow = require('./public/entry-window');
 const Cm150 = require('./cm150');
+const PriceSnap = require('./price-snapshot');
 const Cm150Exit = require('./cm150-exit');
 const TradeLog = require('./trade-log');
 const EntryTally = require('./entry-tally');
@@ -451,6 +452,10 @@ function ledgerBuy(b, f) {
     const m=marketFeed(b).snapshot(b.market.strike,b.quote?.ts);
     b.open.entryNow=m.ready&&Number.isFinite(m.nowDiff)?m.nowDiff:null;
     try{annotateVolatilityEntry(b);}catch{} // Never interrupt bookkeeping for a fill.
+    try{ // Read-only record of the four dashboard price figures at entry.
+      const ps=PriceSnap.build(m,typeof indexFeed!=='undefined'?indexFeed.snapshot(b):null,Date.now());
+      if(ps){b.open.entryPrices=ps;addLog(b,`Entry prices (${side==='yes'?'UP':'DOWN'}): ${PriceSnap.label(ps)}`,'info');}
+    }catch{}
     try{ // Read-only record of the contract tally and price favorite at entry.
       const tl=EntryTally.build(side,b.showContractCounter?contractCounter.snapshot(envOf(b),b.market):null,b.quote,Date.now());
       if(tl){b.open.entryTally=tl;
@@ -493,12 +498,17 @@ function ledgerSell(b, f, how, observePostBail=recordPostBail) {
     o.cashoutLock=true;
   const exitAudit=ExitAudit.fill(o,{now:soldAt,count:q,price:f.px,pnl,completed,mode:b.settings.mode});
   const holdSeconds = Number.isFinite(o.startedAt) ? Math.max(1, Math.round((soldAt - o.startedAt) / 1000)) : null;
+  let exitPricesNow=null;
+  try{exitPricesNow=PriceSnap.build(m,typeof indexFeed!=='undefined'?indexFeed.snapshot(b):null,soldAt);
+    if(exitPricesNow)addLog(b,`Exit prices (${o.side==='yes'?'UP':'DOWN'}): ${PriceSnap.label(exitPricesNow)}`,'info');}catch{}
   const exitReason = b.guardDecision?.reason || how;
   recordResult(b, { ticker: o.ticker, side: o.side, count: q, entry: c2(o.avg), exit: f.px, how, holdSeconds,
     entryMin: TradeLog.entryMinutes(o.startedAt, o.ticker === b.market?.ticker ? b.market?.openTime : NaN, o.closeTime), profile: activeProfileName(b), cm150Peak: Number.isFinite(o.peakRealNet)?Math.round(o.peakRealNet*100)/100:null, cm150Armed: o.cm150Armed===true, cm150BeArmed: o.cm150BeArmed===true, peakNetProfit: o.peakNetProfit ?? null, exitReason, fees: entryFee + f.fee * (q / f.filled), pnl,
     tradeId:o.tradeId||`${o.mode||b.settings.mode}:${o.ticker}:${o.startedAt||0}`,
     completed,tradePnl:o.realizedPnl,soldNow:sale.now,soldNowAt:soldAt,
     ...(o.entryTally?{entryTally:o.entryTally}:{}),
+    ...(o.entryPrices?{entryPrices:o.entryPrices}:{}),
+    ...(exitPricesNow?{exitPrices:exitPricesNow}:{}),
     ...(o.entryNowChop?{entryNowChop:o.entryNowChop}:{}),
     ...(o.entryVolatility?{entryVolatility:o.entryVolatility}:{}),
     entryProfile: o.entryProfile || null, exitSettings: Profiles.snapshot(b.settings),exitAudit });
@@ -540,6 +550,7 @@ async function settleLedger(b) {
         completed:true,tradeId:it.tradeId,
         tradePnl:payout-it.avg*it.count-it.fee+(it.realizedPnl||0),
         ...(it.entryTally?{entryTally:it.entryTally}:{}),
+        ...(it.entryPrices?{entryPrices:it.entryPrices}:{}),
         ...(it.entryNowChop?{entryNowChop:it.entryNowChop}:{}),
         ...(it.entryVolatility?{entryVolatility:it.entryVolatility}:{}),
         entryProfile: it.entryProfile || null,
