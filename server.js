@@ -14,6 +14,7 @@ const Guard = require('./public/guard-engine');
 const feed = require('./market-data');
 const Entry = require('./entry-policy');
 const EntryWindow = require('./public/entry-window');
+const Cm150 = require('./cm150');
 const LowHighSpread = require('./public/low-high-spread');
 const Buy = require('./public/buy-signal');
 const NowEntry = require('./public/now-entry-engine');
@@ -1457,13 +1458,17 @@ function computeCrowdSentiment(b,m){
   const rawUp = Math.max(0, Math.min(100, upPct + (Number.isFinite(upEdgePct) ? 1.5 * upEdgePct : 0) + (12.0 * normVel)));
   const rawDn = Math.max(0, Math.min(100, downPct + (Number.isFinite(downEdgePct) ? 1.5 * downEdgePct : 0) - (12.0 * normVel)));
   const tkr = b?.market?.ticker || 'none';
-  if (!b._smoothScore || b._smoothScore.ticker !== tkr) {
+  if (cm150ProfileCached(b)) {
+    // Crowd Momentum only: time-based smoothing (same result however often this is called).
+    b._smoothScore = Cm150.smoothStep(b._smoothScore, tkr, rawUp, rawDn, Date.now());
+  } else if (!b._smoothScore || b._smoothScore.ticker !== tkr) {
     b._smoothScore = { ticker: tkr, up: rawUp, down: rawDn, upSlow: rawUp, downSlow: rawDn };
   } else {
-    b._smoothScore.up = b._smoothScore.up + 0.94 * (rawUp - b._smoothScore.up);
-    b._smoothScore.down = b._smoothScore.down + 0.94 * (rawDn - b._smoothScore.down);
-    b._smoothScore.upSlow = (b._smoothScore.upSlow ?? rawUp) + 0.40 * (rawUp - (b._smoothScore.upSlow ?? rawUp));
-    b._smoothScore.downSlow = (b._smoothScore.downSlow ?? rawDn) + 0.40 * (rawDn - (b._smoothScore.downSlow ?? rawDn));
+    // All other profiles keep their original v247 smoothing, unchanged.
+    b._smoothScore.up = b._smoothScore.up + 0.85 * (rawUp - b._smoothScore.up);
+    b._smoothScore.down = b._smoothScore.down + 0.85 * (rawDn - b._smoothScore.down);
+    b._smoothScore.upSlow = (b._smoothScore.upSlow ?? rawUp) + 0.18 * (rawUp - (b._smoothScore.upSlow ?? rawUp));
+    b._smoothScore.downSlow = (b._smoothScore.downSlow ?? rawDn) + 0.18 * (rawDn - (b._smoothScore.downSlow ?? rawDn));
   }
   const upSmoothPct = +b._smoothScore.up.toFixed(1);
   const downSmoothPct = +b._smoothScore.down.toFixed(1);
@@ -1667,10 +1672,10 @@ function updateSafetyEntries(b,m,now){
       const cs = b.crowdSentiment || {};
       const el = b.market?.openTime ? ((Date.now() - b.market.openTime) / 60000).toFixed(1) : "0.0";
       const hist = Array.isArray(b.cm150Hist) ? b.cm150Hist : [];
-      const ref = hist.find(x => (Date.now() - x.t) >= 4000) || hist;
+      const ref = hist.find(x => (Date.now() - x.t) >= 2500) || hist;
       const uR = (Number(cs?.upSmoothPct||0) - Number(ref?.up ?? cs?.upSmoothPct ?? 0)).toFixed(1);
       const dR = (Number(cs?.downSmoothPct||0) - Number(ref?.dn ?? cs?.downSmoothPct ?? 0)).toFixed(1);
-      addLog(b, `Scanner status · UP: ${Number(cs?.upSmoothPct||0).toFixed(0)}% (${Number(uR)>=0?"+":""}${uR}%/5s, ask ${b.quote?.upAsk??"--"}¢, ${el}m/5.0m) | DOWN: ${Number(cs?.downSmoothPct||0).toFixed(0)}% (${Number(dR)>=0?"+":""}${dR}%/5s, ask ${b.quote?.downAsk??"--"}¢, bar +$1.50/3s | stop -$1.25/3s)`);
+      addLog(b, `Scanner status · UP: ${Number(cs?.upSmoothPct||0).toFixed(0)}% (${Number(uR)>=0?"+":""}${uR}%/2.5s, ask ${b.quote?.upAsk??"--"}¢, ${el}m/5.0m) | DOWN: ${Number(cs?.downSmoothPct||0).toFixed(0)}% (${Number(dR)>=0?"+":""}${dR}%/2.5s, ask ${b.quote?.downAsk??"--"}¢, bar +$1.50/3s | stop -$1.25/3s)`);
     } else {
       addLog(b,'Scanner status · UP: '+upWhy+' | DOWN: '+dnWhy);
     }
@@ -2051,6 +2056,12 @@ function isPureWorkProfile(b) {
 function isCrowdMomentum150Profile(b) {
   return b?.settings?.mode === 'paper' && activeProfileName(b).startsWith('crowd momentum +$1.50');
 }
+// activeProfileName() is not cheap; refresh the answer at most once a second.
+function cm150ProfileCached(b) {
+  const n = Date.now();
+  if (!b._cm150Chk || n - b._cm150Chk.t > 1000) b._cm150Chk = { t: n, v: isCrowdMomentum150Profile(b) };
+  return b._cm150Chk.v;
+}
 function evaluateCrowdMomentum150Entry(b, m, q) {
   if (!isCrowdMomentum150Profile(b) || !b.running || !m?.ready || !q || b.open || b.busy) return null;
   const now = Date.now();
@@ -2060,22 +2071,15 @@ function evaluateCrowdMomentum150Entry(b, m, q) {
   const cs = b.crowdSentiment || computeCrowdSentiment(b, m);
   const upPct = Number(cs?.upSmoothPct), dnPct = Number(cs?.downSmoothPct);
   if (!Number.isFinite(upPct) || !Number.isFinite(dnPct)) return null;
-  b.cm150Hist = Array.isArray(b.cm150Hist) ? b.cm150Hist.filter(x => (now - x.t) <= 8000) : [];
-  b.cm150Hist.push({ t: now, up: upPct, dn: dnPct });
-  const ref = b.cm150Hist.find(x => (now - x.t) >= 2500) || b.cm150Hist[0];
+  // History is sampled once per tick in step(); this function only reads it.
+  const hist = Array.isArray(b.cm150Hist) ? b.cm150Hist : [];
+  const ref = hist.find(x => (now - x.t) >= 2500) || hist[0];
   const upRise = upPct - Number(ref?.up ?? upPct);
   const dnRise = dnPct - Number(ref?.dn ?? dnPct);
-  const spotAgreeOn = b.settings?.cm150SpotAgree !== false;
-  const upSpotOk = !spotAgreeOn || Number(m.nowDiff) > 5;
-  const dnSpotOk = !spotAgreeOn || Number(m.nowDiff) < -5;
-  const upMomOk = (upPct >= 60 && upRise >= 2.0) || (upPct >= 75 && upRise >= 0);
-  const dnMomOk = (dnPct >= 60 && dnRise >= 2.0) || (dnPct >= 75 && dnRise >= 0);
-  if (upPct > dnPct && upMomOk && upSpotOk && Number.isFinite(q.upAsk) && q.upAsk >= 48 && q.upAsk <= 78) {
-    return { side: 'UP', reason: `Crowd Momentum UP: ${upPct.toFixed(1)}% (${upRise>=0?'+':''}${upRise.toFixed(1)}%/5s) vs DOWN ${dnPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
-  }
-  if (dnPct > upPct && dnMomOk && dnSpotOk && Number.isFinite(q.downAsk) && q.downAsk >= 48 && q.downAsk <= 78) {
-    return { side: 'DOWN', reason: `Crowd Momentum DOWN: ${dnPct.toFixed(1)}% (${dnRise>=0?'+':''}${dnRise.toFixed(1)}%/5s) vs UP ${upPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
-  }
+  const side = Cm150.entrySide({ upPct, dnPct, upRise, dnRise, upAsk: Number(q.upAsk), downAsk: Number(q.downAsk),
+    nowDiff: m.nowDiff, spotAgree: b.settings?.cm150SpotAgree });
+  if (side === 'UP') return { side, reason: `Crowd Momentum UP: ${upPct.toFixed(1)}% (+${upRise.toFixed(1)}%/2.5s) vs DOWN ${dnPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
+  if (side === 'DOWN') return { side, reason: `Crowd Momentum DOWN: ${dnPct.toFixed(1)}% (+${dnRise.toFixed(1)}%/2.5s) vs UP ${upPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
   return null;
 }
 function evaluateTwoMinuteWarningEntry(b, metrics, q) {
