@@ -2387,7 +2387,15 @@ function updateExitDecision(b,m,side,now){
   const _spotDrop2=Number.isFinite(b.open?.ballBestNow)&&Number.isFinite(m?.nowDiff)?(side==='UP'?(b.open.ballBestNow-m.nowDiff):(m.nowDiff-b.open.ballBestNow)):0;
   const _realDip2=_spotDrop2>=4&&Number.isFinite(curNet)&&(Number(b.open?.peakNet||0)-curNet)>=0.40;
   let peakFloorHit=_msFloor!==null&&_hasRealBid&&_realDip2&&curNet<=_msFloor;
-  if(smoothPureExitHit){d.action='SELL';d.reason=smoothPureExitReason;d.exitKind='smooth-score';return d;}
+  // Crowd Momentum has its own exits; the shared SmoothScore rules must not sell it.
+  if(smoothPureExitHit&&!isCrowdMomentum150Profile(b)){
+    d.action='SELL';d.reason=smoothPureExitReason;d.exitKind='smooth-score';
+    // The exit phase reads b.guardDecision, not the return value. Store it or the SELL never runs.
+    if(ExitAudit.observe(b.open,{now,quote:b.quote,decision:d,running:b.running,
+      oldProfitLatched,oldLossLatched,safety:b.settings.safety,mode:b.settings.mode}))persist();
+    b.guard=d.state;b.guardDecision=d;
+    return d;
+  }
   if (isCrowdMomentum150Profile(b) && b.open) {
     const hit = Cm150Exit.step(b.open, {
       side, bidCents: Number(side === 'UP' ? b.quote?.upBid : b.quote?.downBid), feeFn: feeFor, nowMs: Date.now(),
