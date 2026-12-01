@@ -1497,8 +1497,40 @@ function saveSmoothRules(next) {
   fs.writeFileSync(SMOOTH_RULES_PATH, JSON.stringify(clean, null, 2));
   return clean;
 }
+// Real net profit of the open Crowd Momentum position at the real bid, fees included (display only).
+function cm150OpenNet(b) {
+  const o = b.open;
+  if (!o || !(o.count > 0)) return null;
+  const bid = Number(o.side === 'yes' ? b.quote?.upBid : b.quote?.downBid);
+  if (!Number.isFinite(bid) || bid <= 0) return null;
+  return ((bid / 100) - Number(o.avg || 0)) * o.count - Number(o.fee || 0) - feeFor(o.count, bid / 100);
+}
+function evaluateCm150Matrix(b, m, sr) {
+  const cs = (b.market && m?.ready) ? computeCrowdSentiment(b, m) : (b.crowdSentiment || {});
+  const now = Date.now(), q = b.quote || {};
+  const upPct = Number(cs.upSmoothPct), dnPct = Number(cs.downSmoothPct);
+  const hist = Array.isArray(b.cm150Hist) ? b.cm150Hist : [];
+  const ref = hist.find(x => (now - x.t) >= 2500) || hist[0];
+  const p = { upPct, dnPct, upRise: upPct - Number(ref?.up ?? upPct), dnRise: dnPct - Number(ref?.dn ?? dnPct),
+    upAsk: Number(q.upAsk), downAsk: Number(q.downAsk), nowDiff: m?.nowDiff, spotAgree: b.settings?.cm150SpotAgree,
+    elapsedSec: b.market?.openTime ? (now - b.market.openTime) / 1000 : 0, remSec: b.market?.closeTime ? (b.market.closeTime - now) / 1000 : 0 };
+  let exitChecks = [];
+  const o = b.open;
+  if (o && o.count > 0) {
+    const net = cm150OpenNet(b), pk = Number(o.peakRealNet || 0), sec = ms => `${(Number(ms || 0) / 1000).toFixed(1)}s`;
+    const usd = v => (Number.isFinite(v) ? `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}` : '--');
+    exitChecks = [
+      { label: 'Net now / peak', pass: true, val: `${usd(net)} / ${usd(pk)}` },
+      { label: 'Barrier +$1.50 armed (needs +$1.50 peak)', pass: !!o.cm150Armed, val: o.cm150Armed ? `ARMED · below-barrier ${sec(o.cm150BreachMs)} of 3.0s` : 'not yet' },
+      { label: 'Break-even lock (needs +$0.75 peak)', pass: !!o.cm150BeArmed, val: o.cm150BeArmed ? `ARMED · near zero ${sec(o.cm150BeMs)} of 2.0s` : 'not yet' },
+      { label: 'Stop -$1.25 (3.0s)', pass: !(Number.isFinite(net) && net <= -1.25), val: `at stop ${sec(o.cm150StopMs)} of 3.0s` }
+    ];
+  }
+  return { profile: 'Crowd Momentum +$1.50', rules: sr, up: Cm150.sideChecks('UP', p), down: Cm150.sideChecks('DOWN', p), exitChecks };
+}
 function evaluateSmoothMatrix(b, m) {
   const sr = b.smoothRules || (b.smoothRules = loadSmoothRules());
+  if (cm150ProfileCached(b)) return evaluateCm150Matrix(b, m, sr);
   const cs = (b.market && m?.ready) ? computeCrowdSentiment(b, m) : (b.crowdSentiment || {});
   const q = b.quote || {}, rem = remainingSec(b), winOk = rem != null && rem >= 120 && rem <= 888;
   const sideChecks = (side) => {

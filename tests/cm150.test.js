@@ -56,3 +56,23 @@ test('DOWN mirrors UP', () => {
   assert.equal(entrySide({ ...d, nowDiff: 20 }), null);
 });
 test('the side must lead the other side', () => assert.equal(entrySide({ ...base, dnPct: 70 }), null));
+
+const { sideChecks } = require('../cm150');
+test('matrix checklist agrees with the buy decision', () => {
+  const cases = [base, { ...base, upRise: 0 }, { ...base, upAsk: 90 }, { ...base, nowDiff: 1 }, { ...base, upPct: 99, upRise: 3 },
+    { ...base, nowDiff: 3, spotAgree: false }, { upPct: 30, dnPct: 66, upRise: -2, dnRise: 2.5, upAsk: 38, downAsk: 62, nowDiff: -20 }];
+  for (const c of cases) {
+    const u = sideChecks('UP', c).allPass, d = sideChecks('DOWN', c).allPass;
+    assert.equal(entrySide(c), u ? 'UP' : d ? 'DOWN' : null);
+  }
+});
+test('matrix window check only appears when timing is given', () => {
+  assert.equal(sideChecks('UP', base).checks.some(c => /Window/.test(c.label)), false);
+  const w = sideChecks('UP', { ...base, elapsedSec: 200, remSec: 700 });
+  assert.equal(w.allPass, false);
+  assert.equal(sideChecks('UP', { ...base, elapsedSec: 400, remSec: 500 }).allPass, true);
+  assert.equal(sideChecks('UP', { ...base, elapsedSec: 400, remSec: 60 }).allPass, false);
+});
+test('spot check is dropped when spot-agree is off', () => {
+  assert.equal(sideChecks('UP', { ...base, spotAgree: false }).checks.some(c => /Spot/.test(c.label)), false);
+});

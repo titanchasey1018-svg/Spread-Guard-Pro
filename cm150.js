@@ -16,15 +16,29 @@ function smoothStep(prev, ticker, rawUp, rawDn, now, tauFastSec = 2, tauSlowSec 
 
 const ENTRY = Object.freeze({ minPct: 60, maxPct: 97, minRise: 2.0, minAsk: 48, maxAsk: 78, spotCushion: 5 });
 
-// A side qualifies only when it leads, is inside the score band, has actually
-// risen over the look-back, the ask is in range, and (optionally) spot agrees.
-function entrySide(p) {
+// Checklist for one side. entrySide() and the dashboard matrix both use this,
+// so the panel cannot disagree with the buy decision.
+function sideChecks(side, p) {
   const c = { ...ENTRY, ...(p.limits || {}) };
-  const spotOn = p.spotAgree !== false, nd = Number(p.nowDiff);
-  const ok = (pct, rise) => Number.isFinite(pct) && Number.isFinite(rise) && pct >= c.minPct && pct <= c.maxPct && rise >= c.minRise;
-  const ask = v => Number.isFinite(v) && v >= c.minAsk && v <= c.maxAsk;
-  if (p.upPct > p.dnPct && ok(p.upPct, p.upRise) && (!spotOn || nd > c.spotCushion) && ask(p.upAsk)) return 'UP';
-  if (p.dnPct > p.upPct && ok(p.dnPct, p.dnRise) && (!spotOn || nd < -c.spotCushion) && ask(p.downAsk)) return 'DOWN';
+  const up = side === 'UP';
+  const pct = up ? p.upPct : p.dnPct, other = up ? p.dnPct : p.upPct, rise = up ? p.upRise : p.dnRise;
+  const ask = up ? p.upAsk : p.downAsk, nd = Number(p.nowDiff), spotOn = p.spotAgree !== false;
+  const f1 = v => (Number.isFinite(v) ? v.toFixed(1) : '--');
+  const checks = [];
+  if (Number.isFinite(p.elapsedSec) && Number.isFinite(p.remSec))
+    checks.push({ label: 'Window (5.0m in, 90s+ left)', pass: p.elapsedSec >= 300 && p.remSec >= 90, val: `${(p.elapsedSec / 60).toFixed(1)}m / ${Math.round(p.remSec)}s` });
+  checks.push({ label: `${side} leads the other side`, pass: Number.isFinite(pct) && Number.isFinite(other) && pct > other, val: `${f1(pct)}% vs ${f1(other)}%` });
+  checks.push({ label: `${side} score ${c.minPct}-${c.maxPct}%`, pass: Number.isFinite(pct) && pct >= c.minPct && pct <= c.maxPct, val: `${f1(pct)}%` });
+  checks.push({ label: `${side} rise >= +${c.minRise.toFixed(1)} (2.5s)`, pass: Number.isFinite(rise) && rise >= c.minRise, val: Number.isFinite(rise) ? `${rise >= 0 ? '+' : ''}${rise.toFixed(1)}` : '--' });
+  checks.push({ label: `${side} ask ${c.minAsk}-${c.maxAsk}c`, pass: Number.isFinite(ask) && ask >= c.minAsk && ask <= c.maxAsk, val: Number.isFinite(ask) ? `${ask}c` : '--' });
+  if (spotOn)
+    checks.push({ label: `Spot ${up ? 'above +' : 'below -'}${c.spotCushion}`, pass: Number.isFinite(nd) && (up ? nd > c.spotCushion : nd < -c.spotCushion), val: Number.isFinite(nd) ? `${nd >= 0 ? '+' : ''}${nd.toFixed(0)}` : '--' });
+  return { side, allPass: checks.every(x => x.pass), checks };
+}
+function entrySide(p) {
+  const u = sideChecks('UP', p), d = sideChecks('DOWN', p);
+  if (u.allPass) return 'UP';
+  if (d.allPass) return 'DOWN';
   return null;
 }
-module.exports = { smoothStep, entrySide, ENTRY };
+module.exports = { smoothStep, entrySide, sideChecks, ENTRY };
