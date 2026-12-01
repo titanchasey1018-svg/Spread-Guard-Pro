@@ -454,7 +454,7 @@ function ledgerBuy(b, f) {
     try{ // Read-only record of the contract tally and price favorite at entry.
       const tl=EntryTally.build(side,b.showContractCounter?contractCounter.snapshot(envOf(b),b.market):null,b.quote,Date.now());
       if(tl){b.open.entryTally=tl;
-        addLog(b,`Entry tally: ${EntryTally.label(tl)}`+(tl.tallyUpPct==null?' (tally not available; turn on Show live contract flow)':` (UP ${tl.tallyUpPct}% / DOWN ${tl.tallyDownPct}%, ask UP ${tl.upAsk??'-'} / DOWN ${tl.downAsk??'-'})`)+'.');}
+        addLog(b,`Entry tally: ${EntryTally.label(tl)}`+(tl.tallyUpPct==null?(b.showContractCounter?' (tally not ready or older than 20s)':' (tally not available; turn on Show live contract flow)'):` (UP ${tl.tallyUpPct}% / DOWN ${tl.tallyDownPct}%, ask UP ${tl.upAsk??'-'} / DOWN ${tl.downAsk??'-'})`)+'.');}
     }catch{}
     if(b.settings.lineTrail?.[(side==='yes'?'up':'down')+'Enabled']===true)
       b.open.lineTarget=b.market.strike;
@@ -749,6 +749,9 @@ async function refreshQuote(b) {
   const strike = Number(m.floor_strike);
   if (m.floor_strike != null && Number.isFinite(strike)) b.market.strike = strike;
   if (m.yes_sub_title) b.market.sub = m.yes_sub_title;
+  // The contract tally used to refresh only while a phone polled the app, so overnight it went stale.
+  // Keep it counting while the bot runs. This is a read-only public request and does not affect trading.
+  if (b.running && b.showContractCounter && process.env.NODE_ENV !== 'test') void contractCounter.kick(envOf(b), b.market);
 }
 
 async function refreshPosition(b, force = false) {
