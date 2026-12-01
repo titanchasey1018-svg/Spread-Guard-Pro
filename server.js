@@ -1535,7 +1535,7 @@ function evaluateCm150Matrix(b, m, sr) {
     const usd = v => (Number.isFinite(v) ? `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}` : '--');
     exitChecks = [
       { label: 'Net now / peak', pass: true, val: `${usd(net)} / ${usd(pk)}` },
-      { label: 'Barrier +$1.50 armed (needs +$1.50 peak)', pass: !!o.cm150Armed, val: o.cm150Armed ? `ARMED · below-barrier ${sec(o.cm150BreachMs)} of 3.0s` : 'not yet' },
+      { label: 'Barrier +$1.50 armed (needs +$1.50 peak)', pass: !!o.cm150Armed, val: o.cm150Armed ? `ARMED · floor ${usd(Number(o.cm150Barrier))} (follows peak)` : 'not yet' },
       { label: 'Break-even lock (needs +$0.75 peak)', pass: !!o.cm150BeArmed, val: o.cm150BeArmed ? `ARMED · near zero ${sec(o.cm150BeMs)} of 2.0s` : 'not yet' },
       { label: 'Stop -$1.25 (3.0s)', pass: !(Number.isFinite(net) && net <= -1.25), val: `at stop ${sec(o.cm150StopMs)} of 3.0s` }
     ];
