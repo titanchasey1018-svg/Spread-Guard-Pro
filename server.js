@@ -2068,11 +2068,13 @@ function evaluateCrowdMomentum150Entry(b, m, q) {
   const spotAgreeOn = b.settings?.cm150SpotAgree !== false;
   const upSpotOk = !spotAgreeOn || Number(m.nowDiff) > 5;
   const dnSpotOk = !spotAgreeOn || Number(m.nowDiff) < -5;
-  if (upPct > dnPct && upPct >= 60 && upRise >= 3.0 && upSpotOk && Number.isFinite(q.upAsk) && q.upAsk >= 50 && q.upAsk <= 72) {
-    return { side: 'UP', reason: `Crowd Momentum UP: ${upPct.toFixed(1)}% (+${upRise.toFixed(1)}%/5s) vs DOWN ${dnPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
+  const upMomOk = (upPct >= 60 && upRise >= 2.0) || (upPct >= 75 && upRise >= 0);
+  const dnMomOk = (dnPct >= 60 && dnRise >= 2.0) || (dnPct >= 75 && dnRise >= 0);
+  if (upPct > dnPct && upMomOk && upSpotOk && Number.isFinite(q.upAsk) && q.upAsk >= 48 && q.upAsk <= 78) {
+    return { side: 'UP', reason: `Crowd Momentum UP: ${upPct.toFixed(1)}% (${upRise>=0?'+':''}${upRise.toFixed(1)}%/5s) vs DOWN ${dnPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
   }
-  if (dnPct > upPct && dnPct >= 60 && dnRise >= 3.0 && dnSpotOk && Number.isFinite(q.downAsk) && q.downAsk >= 50 && q.downAsk <= 72) {
-    return { side: 'DOWN', reason: `Crowd Momentum DOWN: ${dnPct.toFixed(1)}% (+${dnRise.toFixed(1)}%/5s) vs UP ${upPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
+  if (dnPct > upPct && dnMomOk && dnSpotOk && Number.isFinite(q.downAsk) && q.downAsk >= 48 && q.downAsk <= 78) {
+    return { side: 'DOWN', reason: `Crowd Momentum DOWN: ${dnPct.toFixed(1)}% (${dnRise>=0?'+':''}${dnRise.toFixed(1)}%/5s) vs UP ${upPct.toFixed(1)}% at ${(elapsedSec/60).toFixed(1)}m` };
   }
   return null;
 }
@@ -2323,12 +2325,22 @@ function updateExitDecision(b,m,side,now){
     b.open.cm150LastTick = _nowMs;
     if (_hasVerifiedBid && Number.isFinite(_realNet)) {
       const pk150 = Math.max(Number(b.open.peakRealNet || 0), _realNet);
+      if (pk150 > Number(b.open.peakRealNet || 0)) b.open.peakRealAt = _nowMs;
       b.open.peakRealNet = pk150;
+      if (pk150 >= 0.75) b.open.cm150BeArmed = true;
       if (pk150 >= 1.50) {
         b.open.cm150Armed = true;
         b.open.cm150Barrier = 1.50;
       }
       if (b.open.cm150Armed) {
+        const fastDropOn = b.settings?.cm150FastDropEnabled !== false;
+        const fastCascade = fastDropOn && ((_realNet <= 0.75) || ((pk150 - _realNet) >= 0.50 && b.open.peakRealAt && (_nowMs - b.open.peakRealAt) <= 1200));
+        if (fastCascade) {
+          d.action = 'SELL';
+          d.reason = `Crowd Momentum Fast-Drop Barrier (${side}): dropped from +$${pk150.toFixed(2)} peak to +$${_realNet.toFixed(2)} net.`;
+          d.exitKind = 'contract-profit';
+          return d;
+        }
         if (_realNet <= 1.50) {
           b.open.cm150BreachMs = Number(b.open.cm150BreachMs || 0) + _dtMs;
           if (b.open.cm150BreachMs >= 3000) {
@@ -2339,6 +2351,18 @@ function updateExitDecision(b,m,side,now){
           }
         } else {
           b.open.cm150BreachMs = 0;
+        }
+      } else if (b.open.cm150BeArmed && b.settings?.cm150BreakEvenEnabled !== false) {
+        if (_realNet <= 0.10) {
+          b.open.cm150BeMs = Number(b.open.cm150BeMs || 0) + _dtMs;
+          if (b.open.cm150BeMs >= 2000) {
+            d.action = 'SELL';
+            d.reason = `Crowd Momentum Break-Even Lock (${side}): real bid <= +$0.10 for 2.0s after +$${pk150.toFixed(2)} peak (now +$${_realNet.toFixed(2)} net).`;
+            d.exitKind = 'contract-profit';
+            return d;
+          }
+        } else {
+          b.open.cm150BeMs = 0;
         }
       }
       const stopOn = b.settings?.cm150StopEnabled !== false;
@@ -2592,6 +2616,7 @@ async function step(b) {
         b.open = null; persist();
       }
       b.market = m;
+      b.cm150Hist = [];
       b.book=null;b.lastBookFetch=0;b.bookRetryAt=0;b.safetyEntries={};
       b.entrySignals = {};
       b.guard = Guard.blank();
