@@ -1724,7 +1724,7 @@ function updateSafetyEntries(b,m,now){
       const ref = hist.find(x => (Date.now() - x.t) >= 2500) || hist;
       const uR = (Number(cs?.upSmoothPct||0) - Number(ref?.up ?? cs?.upSmoothPct ?? 0)).toFixed(1);
       const dR = (Number(cs?.downSmoothPct||0) - Number(ref?.dn ?? cs?.downSmoothPct ?? 0)).toFixed(1);
-      addLog(b, `Scanner status · UP: ${Number(cs?.upSmoothPct||0).toFixed(0)}% (${Number(uR)>=0?"+":""}${uR}%/2.5s, ask ${b.quote?.upAsk??"--"}¢, ${el}m/5.0m) | DOWN: ${Number(cs?.downSmoothPct||0).toFixed(0)}% (${Number(dR)>=0?"+":""}${dR}%/2.5s, ask ${b.quote?.downAsk??"--"}¢, bar +$1.50/3s | stop -$1.25/3s)`);
+      addLog(b, `Scanner status · UP: ${Number(cs?.upSmoothPct||0).toFixed(0)}% (${Number(uR)>=0?"+":""}${uR}%/2.5s, ask ${b.quote?.upAsk??"--"}¢, ${el}m/${(Cm150.ENTRY.startSec/60).toFixed(1)}-${(Cm150.ENTRY.endSec/60).toFixed(1)}m) | DOWN: ${Number(cs?.downSmoothPct||0).toFixed(0)}% (${Number(dR)>=0?"+":""}${dR}%/2.5s, ask ${b.quote?.downAsk??"--"}¢, bar +$1.50/3s | stop -$1.25/3s)`);
     } else {
       addLog(b,'Scanner status · UP: '+upWhy+' | DOWN: '+dnWhy);
     }
@@ -2133,7 +2133,7 @@ function evaluateCrowdMomentum150Entry(b, m, q) {
   b._cm150EvalAt = now;
   const elapsedSec = b.market?.openTime ? (now - b.market.openTime) / 1000 : 0;
   const remSec = b.market?.closeTime ? (b.market.closeTime - now) / 1000 : 0;
-  if (elapsedSec < 300 || remSec < 90) return null;
+  if (elapsedSec < Cm150.ENTRY.startSec || elapsedSec > Cm150.ENTRY.endSec || remSec < 90) return null;
   const cs = b.crowdSentiment || computeCrowdSentiment(b, m);
   const upPct = Number(cs?.upSmoothPct), dnPct = Number(cs?.downSmoothPct);
   if (!Number.isFinite(upPct) || !Number.isFinite(dnPct)) return null;
