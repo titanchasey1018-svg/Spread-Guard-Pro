@@ -14,6 +14,11 @@
     const overlays=!(bounded&&!view.live);
     if(own&&Number.isFinite(own.startedAt)&&own.startedAt>windowEnd)own=null;
     if(bounded&&!view.live){trailing=null;staircase=null;entryProtection=null;lineTrail=null;rebuy={};}
+    // Crowd Momentum exits on contract profit, not on Now dollars. The staircase barrier and the $ BAR
+    // ball barrier do not apply to it, so hide them and show its real exit status instead.
+    const cmExit=window.__lastSgState?.smoothMatrix;
+    const cmMode=!!own&&typeof cmExit?.profile==='string'&&cmExit.profile.startsWith('Crowd Momentum')&&Array.isArray(cmExit.exitChecks)&&cmExit.exitChecks.length>0;
+    if(cmMode){staircase=null;points=(points||[]).map(p=>({...p,stair:undefined,ballBarrier:undefined}));}
     const data=(points||[]).filter(p=>p.t>=windowStart&&p.t<=windowEnd);
     const sales=salePoints.filter(s=>Number.isFinite(s.now)&&s.at>=windowStart&&s.at<=windowEnd);
     // The latest completed sale is the reference, not the last visible marker.
@@ -306,6 +311,13 @@
       svg.append(el('circle',{cx:R,cy:y(lastB.ballBarrier),r:3.5,fill:'#f59e0b'}));
       const dVal=Number.isFinite(Number(window.__lastSgState?.settings?.ballBarrierDollars))?Number(window.__lastSgState.settings.ballBarrierDollars):14;
       svg.append(el('text',{x:Math.max(L+8,R-98),y:Math.max(T+14,y(lastB.ballBarrier)-6),fill:'#fbbf24','font-size':'10','font-weight':'700','font-family':'ui-monospace, SFMono-Regular, Menlo, monospace'},`$${dVal} BAR ${money(lastB.ballBarrier)}`));
+    }
+    if(cmMode){
+      const ec=cmExit.exitChecks,bar=ec[1]?.pass,be=ec[2]?.pass;
+      const l1=`CM net / peak ${ec[0]?.val||'--'}`,l2=`Barrier +$1.50 ${bar?'ARMED':'waiting'} · Break-even ${be?'ARMED':'waiting'} · Stop −$1.25`;
+      svg.append(el('rect',{x:L+8,y:T+34,width:Math.min(R-L-16,330),height:34,rx:6,fill:'rgba(15,23,20,0.86)',stroke:'#f59e0b','stroke-width':1}));
+      svg.append(el('text',{x:L+16,y:T+48,fill:'#fbbf24','font-size':'10.5','font-weight':'700','font-family':'ui-monospace, SFMono-Regular, Menlo, monospace','data-testid':'cm-exit-status'},l1));
+      svg.append(el('text',{x:L+16,y:T+62,fill:'#e2e8f0','font-size':'10','font-weight':'600','font-family':'ui-monospace, SFMono-Regular, Menlo, monospace'},l2));
     }
     const liveTip=data.filter(p=>Number.isFinite(p.now)&&p.t>=start&&p.t<=end).at(-1);
     if(liveTip){
