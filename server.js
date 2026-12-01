@@ -2062,7 +2062,7 @@ function evaluateCrowdMomentum150Entry(b, m, q) {
   if (!Number.isFinite(upPct) || !Number.isFinite(dnPct)) return null;
   b.cm150Hist = Array.isArray(b.cm150Hist) ? b.cm150Hist.filter(x => (now - x.t) <= 8000) : [];
   b.cm150Hist.push({ t: now, up: upPct, dn: dnPct });
-  const ref = b.cm150Hist.find(x => (now - x.t) >= 4000) || b.cm150Hist;
+  const ref = b.cm150Hist.find(x => (now - x.t) >= 4000) || b.cm150Hist[0];
   const upRise = upPct - Number(ref?.up ?? upPct);
   const dnRise = dnPct - Number(ref?.dn ?? dnPct);
   const spotAgreeOn = b.settings?.cm150SpotAgree !== false;
@@ -2643,6 +2643,11 @@ async function step(b) {
   }
   const metrics = marketFeed(b).snapshot(b.market.strike, b.quote?.ts);
   b.crowdSentiment = computeCrowdSentiment(b, metrics);
+  if (b.crowdSentiment && Number.isFinite(Number(b.crowdSentiment.upSmoothPct))) {
+    const _tCm = Date.now();
+    b.cm150Hist = Array.isArray(b.cm150Hist) ? b.cm150Hist.filter(x => (_tCm - x.t) <= 8000) : [];
+    b.cm150Hist.push({ t: _tCm, up: Number(b.crowdSentiment.upSmoothPct), dn: Number(b.crowdSentiment.downSmoothPct) });
+  }
   refreshNowDirection(b,metrics,needsEntryIndex(b)?indexFeed.snapshot(b):null,Date.now());
   updateRiskLimits(b,Date.now());
   updateSafetyEntries(b,metrics,Date.now());
