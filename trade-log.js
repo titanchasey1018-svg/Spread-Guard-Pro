@@ -4,6 +4,8 @@ const EntryTally = require('./entry-tally');
 const TIME = [['<5.0m', 0, 5], ['5-7m', 5, 7], ['7-10m', 7, 10], ['10-13.5m', 10, 13.5], ['13.5m+', 13.5, 99]];
 const ASK = [['<48c', 0, 48], ['48-55c', 48, 55], ['55-62c', 55, 62], ['62-70c', 62, 70], ['70-78c', 70, 78], ['>78c', 78, 101]];
 const MIN_SAMPLE = 10;
+// Distance of Coinbase Now from the target at the buy, in dollars, either side. Read from the saved entry prices.
+const DIST = [['<$10', 0, 10], ['$10-15', 10, 15], ['$15-25', 15, 25], ['$25-50', 25, 50], ['$50+', 50, 1e9]];
 const PEAK = [['peak <0.75', -99, 0.75], ['peak 0.75-1.50', 0.75, 1.5], ['peak 1.50-2.50', 1.5, 2.5], ['peak 2.50+', 2.5, 999]];
 const TALLY = ['with tally, with favorite', 'with tally, against favorite', 'against tally, with favorite', 'against tally, against favorite', 'unknown'];
 
@@ -36,6 +38,7 @@ function trades(history, { mode, profile } = {}) {
     if (t.entryMin == null && r.entryMin != null) t.entryMin = r.entryMin;
     if (Number.isFinite(r.cm150Peak) && (t.peak == null || r.cm150Peak > t.peak)) t.peak = r.cm150Peak;
     if (r.postExit) t.after = r.postExit;
+    if (t.dist == null && r.entryPrices && r.entryPrices.now != null && Number.isFinite(Number(r.entryPrices.now))) t.dist = Math.abs(Number(r.entryPrices.now));
     if (t.tally === 'unknown' && r.entryTally) t.tally = EntryTally.label(r.entryTally);
     t.count += r.count || 0;
     map.set(id, t);
@@ -73,6 +76,7 @@ function report(history, opts = {}) {
   return { total: stats(ts), byEntryTime: group(ts, TIME, t => t.entryMin),
     byAskPrice: group(ts, ASK, t => (Number.isFinite(t.entry) ? t.entry * 100 : null)),
     byPeak: group(ts, PEAK, t => t.peak),
+    byDistance: group(ts, DIST, t => (Number.isFinite(t.dist) ? t.dist : null)),
     byTally: TALLY.map(k => ({ label: k, ...stats(ts.filter(t => t.tally === k)) })),
     byExit: kinds.map(k => ({ label: k, ...stats(ts.filter(t => t.exit === k)) })),
     byAftermath: aftermath(ts, kinds.filter(k => k !== 'settled')), minSample: MIN_SAMPLE };
@@ -87,7 +91,7 @@ function text(rep) {
   const line = r => `${r.label.padEnd(14)}${String(r.n).padStart(4)}  win ${r.winPct == null ? '  - ' : String(r.winPct).padStart(5) + '%'}  net ${(r.pnl >= 0 ? '+' : '-') + '$' + Math.abs(r.pnl).toFixed(2)}`
     .padEnd(52) + `  avg ${r.avg == null ? '-' : (r.avg >= 0 ? '+' : '-') + '$' + Math.abs(r.avg).toFixed(2)}${r.lowSample && r.n ? '  (low sample)' : ''}`;
   const sec = (title, rows) => [title, ...rows.filter(r => r.n).map(line), ''].join('\n');
-  return [`TOTAL\n${line({ label: 'all trades', ...rep.total })}\n`, sec('BY ENTRY TIME', rep.byEntryTime), sec('BY ENTRY ASK', rep.byAskPrice), sec('BY PROFIT PEAK (HOW HIGH THE TRADE GOT)', rep.byPeak), sec('BY TALLY AND PRICE FAVORITE', rep.byTally), sec('BY EXIT', rep.byExit), after(rep.byAftermath),
+  return [`TOTAL\n${line({ label: 'all trades', ...rep.total })}\n`, sec('BY ENTRY TIME', rep.byEntryTime), sec('BY ENTRY ASK', rep.byAskPrice), sec('BY PROFIT PEAK (HOW HIGH THE TRADE GOT)', rep.byPeak), sec('BY DISTANCE FROM TARGET AT ENTRY (COINBASE NOW, EITHER SIDE)', rep.byDistance), sec('BY TALLY AND PRICE FAVORITE', rep.byTally), sec('BY EXIT', rep.byExit), after(rep.byAftermath),
     `Groups under ${rep.minSample} trades are marked low sample. Do not change rules from them.`].join('\n');
 }
 module.exports = { entryMinutes, exitKind, trades, report, text, MIN_SAMPLE };
