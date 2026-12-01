@@ -16,6 +16,7 @@ const Entry = require('./entry-policy');
 const EntryWindow = require('./public/entry-window');
 const Cm150 = require('./cm150');
 const PriceSnap = require('./price-snapshot');
+const PostExit = require('./post-exit');
 const Cm150Exit = require('./cm150-exit');
 const TradeLog = require('./trade-log');
 const EntryTally = require('./entry-tally');
@@ -514,6 +515,10 @@ function ledgerSell(b, f, how, observePostBail=recordPostBail) {
     entryProfile: o.entryProfile || null, exitSettings: Profiles.snapshot(b.settings),exitAudit });
   o.count -= q; o.fee -= entryFee;
   if (o.count <= 1e-9) {
+    try{ // Read-only: follow this contract's bid after the sell. Does not affect any decision.
+      (b.postExitTrackers=b.postExitTrackers||[]);
+      PostExit.track(b.postExitTrackers,{tradeId:o.tradeId||`${o.mode||b.settings.mode}:${o.ticker}:${o.startedAt||0}`,ticker:o.ticker,side:o.side,soldAt,soldPx:f.px});
+    }catch{}
     if(o.cashoutLock)entryRecord.cashoutLocked=true;
     b.open = null;
     entryRecord.lastSellAt = soldAt;
@@ -761,6 +766,14 @@ async function refreshQuote(b) {
   const strike = Number(m.floor_strike);
   if (m.floor_strike != null && Number.isFinite(strike)) b.market.strike = strike;
   if (m.yes_sub_title) b.market.sub = m.yes_sub_title;
+  try{ // Read-only post-exit recovery record. Saves to the matching trade row; never changes a decision.
+    for(const t of PostExit.observe(b.postExitTrackers,b.market.ticker,b.quote,Date.now())){
+      const row=[...(b.history||[])].reverse().find(r=>r&&r.tradeId===t.tradeId);
+      if(row){const had=row.postExit;row.postExit=PostExit.summary(t);
+        if(t.done&&!(had&&had.complete)){addLog(b,`Post-exit (${t.side==='yes'?'UP':'DOWN'}): ${PostExit.label(t)}`,'info');persist();}
+        else if(t.bid30!==null&&!(had&&had.bid30!==null)||t.bid60!==null&&!(had&&had.bid60!==null))persist();}
+    }
+  }catch{}
   // The contract tally used to refresh only while a phone polled the app, so overnight it went stale.
   // Keep it counting while the bot runs. This is a read-only public request and does not affect trading.
   if (b.running && b.showContractCounter && process.env.NODE_ENV !== 'test') void contractCounter.kick(envOf(b), b.market);

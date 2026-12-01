@@ -35,6 +35,7 @@ function trades(history, { mode, profile } = {}) {
     t.pnl += r.pnl; t.fees += r.fees || 0; t.at = r.at; t.exit = exitKind(r);
     if (t.entryMin == null && r.entryMin != null) t.entryMin = r.entryMin;
     if (Number.isFinite(r.cm150Peak) && (t.peak == null || r.cm150Peak > t.peak)) t.peak = r.cm150Peak;
+    if (r.postExit) t.after = r.postExit;
     if (t.tally === 'unknown' && r.entryTally) t.tally = EntryTally.label(r.entryTally);
     t.count += r.count || 0;
     map.set(id, t);
@@ -53,6 +54,19 @@ function group(ts, defs, key) {
   if (none.length) rows.push({ label: 'unknown', ...stats(none) });
   return rows;
 }
+// What the sold side's bid did after each sell (price only, before fees). Read-only.
+function aftermath(ts, kinds) {
+  const r1 = x => Math.round(x * 10) / 10;
+  return kinds.map(k => {
+    const rows = ts.filter(t => t.exit === k && t.after && Number.isFinite(t.after.soldPx));
+    const with60 = rows.filter(t => Number.isFinite(t.after.bid60));
+    const done = rows.filter(t => t.after.complete && Number.isFinite(t.after.lastBid));
+    const avg60 = with60.length ? r1(with60.reduce((a, t) => a + (t.after.bid60 - t.after.soldPx), 0) / with60.length) : null;
+    return { label: k, tracked: rows.length, n60: with60.length, avg60,
+      higher60: with60.filter(t => t.after.bid60 > t.after.soldPx).length,
+      nLast: done.length, nearWin: done.filter(t => t.after.lastBid >= 90).length };
+  }).filter(r => r.tracked);
+}
 function report(history, opts = {}) {
   const ts = trades(history, opts);
   const kinds = [...new Set(ts.map(t => t.exit))].sort();
@@ -60,13 +74,20 @@ function report(history, opts = {}) {
     byAskPrice: group(ts, ASK, t => (Number.isFinite(t.entry) ? t.entry * 100 : null)),
     byPeak: group(ts, PEAK, t => t.peak),
     byTally: TALLY.map(k => ({ label: k, ...stats(ts.filter(t => t.tally === k)) })),
-    byExit: kinds.map(k => ({ label: k, ...stats(ts.filter(t => t.exit === k)) })), minSample: MIN_SAMPLE };
+    byExit: kinds.map(k => ({ label: k, ...stats(ts.filter(t => t.exit === k)) })),
+    byAftermath: aftermath(ts, kinds.filter(k => k !== 'settled')), minSample: MIN_SAMPLE };
+}
+function after(rows) {
+  const head = 'AFTER THE SELL (BID CHANGE VS SELL PRICE, PRICE ONLY, BEFORE FEES)';
+  if (!rows || !rows.length) return head + '\nno post-exit data yet\n';
+  const f = r => `${r.label.padEnd(16)} tracked ${String(r.tracked).padStart(3)}  60s: ${r.n60 ? `${r.avg60 >= 0 ? '+' : ''}${r.avg60}c avg, higher in ${r.higher60}/${r.n60}` : 'n/a'}  ended near win (90c+): ${r.nLast ? `${r.nearWin}/${r.nLast}` : 'n/a'}${r.tracked < 10 ? '  (low sample)' : ''}`;
+  return [head, ...rows.map(f), ''].join('\n');
 }
 function text(rep) {
   const line = r => `${r.label.padEnd(14)}${String(r.n).padStart(4)}  win ${r.winPct == null ? '  - ' : String(r.winPct).padStart(5) + '%'}  net ${(r.pnl >= 0 ? '+' : '-') + '$' + Math.abs(r.pnl).toFixed(2)}`
     .padEnd(52) + `  avg ${r.avg == null ? '-' : (r.avg >= 0 ? '+' : '-') + '$' + Math.abs(r.avg).toFixed(2)}${r.lowSample && r.n ? '  (low sample)' : ''}`;
   const sec = (title, rows) => [title, ...rows.filter(r => r.n).map(line), ''].join('\n');
-  return [`TOTAL\n${line({ label: 'all trades', ...rep.total })}\n`, sec('BY ENTRY TIME', rep.byEntryTime), sec('BY ENTRY ASK', rep.byAskPrice), sec('BY PROFIT PEAK (HOW HIGH THE TRADE GOT)', rep.byPeak), sec('BY TALLY AND PRICE FAVORITE', rep.byTally), sec('BY EXIT', rep.byExit),
+  return [`TOTAL\n${line({ label: 'all trades', ...rep.total })}\n`, sec('BY ENTRY TIME', rep.byEntryTime), sec('BY ENTRY ASK', rep.byAskPrice), sec('BY PROFIT PEAK (HOW HIGH THE TRADE GOT)', rep.byPeak), sec('BY TALLY AND PRICE FAVORITE', rep.byTally), sec('BY EXIT', rep.byExit), after(rep.byAftermath),
     `Groups under ${rep.minSample} trades are marked low sample. Do not change rules from them.`].join('\n');
 }
 module.exports = { entryMinutes, exitKind, trades, report, text, MIN_SAMPLE };
