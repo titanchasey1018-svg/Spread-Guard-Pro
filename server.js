@@ -15,6 +15,7 @@ const feed = require('./market-data');
 const Entry = require('./entry-policy');
 const EntryWindow = require('./public/entry-window');
 const Cm150 = require('./cm150');
+const Cm150Exit = require('./cm150-exit');
 const TradeLog = require('./trade-log');
 const LowHighSpread = require('./public/low-high-spread');
 const Buy = require('./public/buy-signal');
@@ -927,7 +928,8 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
     checkEntryWindow();
     if(!isNetProfit)recheckMonitorSell();
     const p = b.paper;
-    const fill = expected;
+    // Crowd Momentum Paper fills are moved against us (default 1c per side) so results are not a best case.
+    const fill = isCrowdMomentum150Profile(b) ? Cm150Exit.paperFill(expected, action, s.cm150PaperSlipCents) : expected;
     if (fill == null || fill <= 0) throw new Error('No liquidity at this moment');
     if (action === 'buy') {
       const _pFeeIn = feeFor(count, fill / 100);
@@ -2354,69 +2356,11 @@ function updateExitDecision(b,m,side,now){
   let peakFloorHit=_msFloor!==null&&_hasRealBid&&_realDip2&&curNet<=_msFloor;
   if(smoothPureExitHit){d.action='SELL';d.reason=smoothPureExitReason;d.exitKind='smooth-score';return d;}
   if (isCrowdMomentum150Profile(b) && b.open) {
-    const _realQBid = Number(side === 'UP' ? b.quote?.upBid : b.quote?.downBid);
-    const _hasVerifiedBid = Number.isFinite(_realQBid) && _realQBid > 0 && b.open.count > 0;
-    const _realNet = _hasVerifiedBid
-      ? ((_realQBid / 100) - Number(b.open.avg || 0)) * b.open.count - Number(b.open.fee || 0) - feeFor(b.open.count, _realQBid / 100)
-      : null;
-    const _nowMs = Date.now();
-    const _dtMs = b.open.cm150LastTick ? Math.min(1000, Math.max(0, _nowMs - b.open.cm150LastTick)) : 0;
-    b.open.cm150LastTick = _nowMs;
-    if (_hasVerifiedBid && Number.isFinite(_realNet)) {
-      const pk150 = Math.max(Number(b.open.peakRealNet || 0), _realNet);
-      if (pk150 > Number(b.open.peakRealNet || 0)) b.open.peakRealAt = _nowMs;
-      b.open.peakRealNet = pk150;
-      if (pk150 >= 0.75) b.open.cm150BeArmed = true;
-      if (pk150 >= 1.50) {
-        b.open.cm150Armed = true;
-        b.open.cm150Barrier = 1.50;
-      }
-      if (b.open.cm150Armed) {
-        const fastDropOn = b.settings?.cm150FastDropEnabled !== false;
-        const fastCascade = fastDropOn && ((_realNet <= 0.75) || ((pk150 - _realNet) >= 0.50 && b.open.peakRealAt && (_nowMs - b.open.peakRealAt) <= 1200));
-        if (fastCascade) {
-          d.action = 'SELL';
-          d.reason = `Crowd Momentum Fast-Drop Barrier (${side}): dropped from +$${pk150.toFixed(2)} peak to +$${_realNet.toFixed(2)} net.`;
-          d.exitKind = 'contract-profit';
-          return d;
-        }
-        if (_realNet <= 1.50) {
-          b.open.cm150BreachMs = Number(b.open.cm150BreachMs || 0) + _dtMs;
-          if (b.open.cm150BreachMs >= 3000) {
-            d.action = 'SELL';
-            d.reason = `Crowd Momentum +$1.50 Barrier (${side}): real bid <= +$1.50 for 3.0s after +$${pk150.toFixed(2)} peak (now +$${_realNet.toFixed(2)} net).`;
-            d.exitKind = 'contract-profit';
-            return d;
-          }
-        } else {
-          b.open.cm150BreachMs = 0;
-        }
-      } else if (b.open.cm150BeArmed && b.settings?.cm150BreakEvenEnabled !== false) {
-        if (_realNet <= 0.10) {
-          b.open.cm150BeMs = Number(b.open.cm150BeMs || 0) + _dtMs;
-          if (b.open.cm150BeMs >= 2000) {
-            d.action = 'SELL';
-            d.reason = `Crowd Momentum Break-Even Lock (${side}): real bid <= +$0.10 for 2.0s after +$${pk150.toFixed(2)} peak (now +$${_realNet.toFixed(2)} net).`;
-            d.exitKind = 'contract-profit';
-            return d;
-          }
-        } else {
-          b.open.cm150BeMs = 0;
-        }
-      }
-      const stopOn = b.settings?.cm150StopEnabled !== false;
-      if (stopOn && _realNet <= -1.25) {
-        b.open.cm150StopMs = Number(b.open.cm150StopMs || 0) + _dtMs;
-        if (b.open.cm150StopMs >= 3000) {
-          d.action = 'SELL';
-          d.reason = `Crowd Momentum -$1.25 Stop (${side}): real bid <= -$1.25 for 3.0s (now ${_realNet.toFixed(2)} net).`;
-          d.exitKind = 'contract-loss';
-          return d;
-        }
-      } else {
-        b.open.cm150StopMs = 0;
-      }
-    }
+    const hit = Cm150Exit.step(b.open, {
+      side, bidCents: Number(side === 'UP' ? b.quote?.upBid : b.quote?.downBid), feeFn: feeFor, nowMs: Date.now(),
+      fastDrop: b.settings?.cm150FastDropEnabled !== false, breakEven: b.settings?.cm150BreakEvenEnabled !== false,
+      stop: b.settings?.cm150StopEnabled !== false });
+    if (hit) { d.action = hit.action; d.reason = hit.reason; d.exitKind = hit.exitKind; }
     return d;
   }
   const _pureWork = isPureWorkProfile(b);

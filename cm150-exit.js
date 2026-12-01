@@ -1,0 +1,51 @@
+'use strict';
+// Crowd Momentum +$1.50 exit rules, pure and testable.
+// Mutates `open` (the trade's running state) exactly as the server used to inline.
+// Returns null to hold, or { action:'SELL', reason, exitKind }.
+function step(open, { side, bidCents, feeFn, nowMs, fastDrop = true, breakEven = true, stop = true }) {
+  const bid = Number(bidCents);
+  const hasBid = Number.isFinite(bid) && bid > 0 && open.count > 0;
+  const net = hasBid
+    ? ((bid / 100) - Number(open.avg || 0)) * open.count - Number(open.fee || 0) - feeFn(open.count, bid / 100)
+    : null;
+  const dtMs = open.cm150LastTick ? Math.min(1000, Math.max(0, nowMs - open.cm150LastTick)) : 0;
+  open.cm150LastTick = nowMs;
+  if (!(hasBid && Number.isFinite(net))) return null;
+  const pk = Math.max(Number(open.peakRealNet || 0), net);
+  if (pk > Number(open.peakRealNet || 0)) open.peakRealAt = nowMs;
+  open.peakRealNet = pk;
+  if (pk >= 0.75) open.cm150BeArmed = true;
+  if (pk >= 1.50) { open.cm150Armed = true; open.cm150Barrier = 1.50; }
+  if (open.cm150Armed) {
+    const fast = fastDrop && ((net <= 0.75) || ((pk - net) >= 0.50 && open.peakRealAt && (nowMs - open.peakRealAt) <= 1200));
+    if (fast) return { action: 'SELL', exitKind: 'contract-profit',
+      reason: `Crowd Momentum Fast-Drop Barrier (${side}): dropped from +$${pk.toFixed(2)} peak to +$${net.toFixed(2)} net.` };
+    if (net <= 1.50) {
+      open.cm150BreachMs = Number(open.cm150BreachMs || 0) + dtMs;
+      if (open.cm150BreachMs >= 3000) return { action: 'SELL', exitKind: 'contract-profit',
+        reason: `Crowd Momentum +$1.50 Barrier (${side}): real bid <= +$1.50 for 3.0s after +$${pk.toFixed(2)} peak (now +$${net.toFixed(2)} net).` };
+    } else open.cm150BreachMs = 0;
+  } else if (open.cm150BeArmed && breakEven) {
+    if (net <= 0.10) {
+      open.cm150BeMs = Number(open.cm150BeMs || 0) + dtMs;
+      if (open.cm150BeMs >= 2000) return { action: 'SELL', exitKind: 'contract-profit',
+        reason: `Crowd Momentum Break-Even Lock (${side}): real bid <= +$0.10 for 2.0s after +$${pk.toFixed(2)} peak (now +$${net.toFixed(2)} net).` };
+    } else open.cm150BeMs = 0;
+  }
+  if (stop && net <= -1.25) {
+    open.cm150StopMs = Number(open.cm150StopMs || 0) + dtMs;
+    if (open.cm150StopMs >= 3000) return { action: 'SELL', exitKind: 'contract-loss',
+      reason: `Crowd Momentum -$1.25 Stop (${side}): real bid <= -$1.25 for 3.0s (now ${net.toFixed(2)} net).` };
+  } else open.cm150StopMs = 0;
+  return null;
+}
+
+// Paper fills normally happen at the exact ask/bid. This moves the fill against
+// the trader by `slipCents` per side (default 1), capped to a valid price.
+function paperFill(px, action, slipCents) {
+  const n = Number(slipCents);
+  const slip = Number.isFinite(n) ? Math.max(0, Math.min(5, n)) : 1;
+  if (!Number.isFinite(px)) return px;
+  return action === 'buy' ? Math.min(99, px + slip) : Math.max(1, px - slip);
+}
+module.exports = { step, paperFill };
