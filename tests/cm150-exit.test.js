@@ -127,9 +127,9 @@ test('paper slippage is capped and stays a valid price', () => {
 
 test('v273: the barrier trails the peak, so a big winner does not give back to +$1.50', () => {
   const o = mk({ count: 18, avg: 0.55 });
-  // Climb high, then fall to a bid whose net is above $1.50 but below 70% of the peak.
+  // Climb high, then fall to a bid whose net is above $1.50 but below 85% of the peak.
   const hi = 90, mid = 80;
-  assert.ok(net(hi, o) * 0.70 > net(mid, o) && net(mid, o) > 1.5);
+  assert.ok(net(hi, o) * 0.85 > net(mid, o) && net(mid, o) > 1.5);
   const hit = run(o, [[0, hi], [1000, hi], [2000, mid], [3000, mid], [4000, mid], [5500, mid]]);
   assert.ok(hit, 'should sell on the trailing floor');
   assert.equal(hit.hit.exitKind, 'contract-profit');
@@ -137,7 +137,15 @@ test('v273: the barrier trails the peak, so a big winner does not give back to +
 });
 test('v273: a small peak still uses the +$1.50 floor', () => {
   const o = mk();
-  assert.equal(Math.max(1.5, Math.round(1.6 * 0.7 * 100) / 100), 1.5);
-  run(o, [[0, 80], [1000, 80]]);
+  assert.equal(Math.max(1.5, Math.round(1.6 * 0.85 * 100) / 100), 1.5);
+  assert.ok(net(78) > 1.5 && net(78) * 0.85 < 1.5);
+  run(o, [[0, 78], [1000, 78]]);
   assert.equal(o.cm150Barrier, 1.5);
+});
+test('v279: trail keeps 85% of the peak', () => {
+  const { TRAIL_KEEP } = require('../cm150-exit');
+  assert.equal(TRAIL_KEEP, 0.85);
+  const o = mk({ count: 18, avg: 0.55 });
+  run(o, [[0, 90], [1000, 90]]);
+  assert.equal(o.cm150Barrier, Math.round(o.peakRealNet * 0.85 * 100) / 100);
 });

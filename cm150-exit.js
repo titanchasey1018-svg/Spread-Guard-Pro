@@ -2,8 +2,8 @@
 // Crowd Momentum +$1.50 exit rules, pure and testable.
 // Mutates `open` (the trade's running state) exactly as the server used to inline.
 // Returns null to hold, or { action:'SELL', reason, exitKind }.
-// Share of the peak profit the barrier keeps once armed (70% of peak, never below +$1.50).
-const TRAIL_KEEP = 0.70;
+// Share of the peak profit the barrier keeps once armed (v279 test: 85% of peak, was 70%; never below +$1.50).
+const TRAIL_KEEP = 0.85;
 function step(open, { side, bidCents, feeFn, nowMs, fastDrop = true, breakEven = true, stop = true }) {
   const bid = Number(bidCents);
   const hasBid = Number.isFinite(bid) && bid > 0 && open.count > 0;
