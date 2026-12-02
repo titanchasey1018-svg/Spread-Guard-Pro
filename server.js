@@ -35,6 +35,7 @@ const contractVolume=new ContractVolumeFeed((env,apiPath)=>kalshi(env,'GET',apiP
 const sellContractVolume=new ContractVolumeFeed((env,apiPath)=>kalshi(env,'GET',apiPath));
 const {ContractCounter}=require('./contract-counter');
 const EntryFlow=require('./entry-flow');
+const PathRec=require('./path-recorder');
 const contractCounter=new ContractCounter((env,apiPath)=>kalshi(env,'GET',apiPath));
 const Profiles = require('./settings-profiles');
 const {SharedProfileLibrary}=require('./shared-profiles');
@@ -515,6 +516,7 @@ function ledgerSell(b, f, how, observePostBail=recordPostBail) {
     ...(o.entryTally?{entryTally:o.entryTally}:{}),
     ...(o.entryPrices?{entryPrices:o.entryPrices}:{}),
     ...(o.entryFlow?{entryFlow:o.entryFlow}:{}),
+    ...(PathRec.compact(o)?{path:PathRec.compact(o)}:{}),
     ...(exitPricesNow?{exitPrices:exitPricesNow}:{}),
     ...(o.entryNowChop?{entryNowChop:o.entryNowChop}:{}),
     ...(o.entryVolatility?{entryVolatility:o.entryVolatility}:{}),
@@ -563,6 +565,7 @@ async function settleLedger(b) {
         ...(it.entryTally?{entryTally:it.entryTally}:{}),
         ...(it.entryPrices?{entryPrices:it.entryPrices}:{}),
         ...(it.entryFlow?{entryFlow:it.entryFlow}:{}),
+        ...(PathRec.compact(it)?{path:PathRec.compact(it)}:{}),
         ...(it.entryNowChop?{entryNowChop:it.entryNowChop}:{}),
         ...(it.entryVolatility?{entryVolatility:it.entryVolatility}:{}),
         entryProfile: it.entryProfile || null,
@@ -2433,6 +2436,9 @@ function updateExitDecision(b,m,side,now){
       fastDrop: b.settings?.cm150FastDropEnabled !== false, breakEven: b.settings?.cm150BreakEvenEnabled === true,
       stop: b.settings?.cm150StopEnabled === true }); // v280 Paper test: stop and break-even lock are OFF unless a setting turns them on.
     if (hit) { d.action = hit.action; d.reason = hit.reason; d.exitKind = hit.exitKind; }
+    try { // v282 read-only price path. Never used in a decision.
+      PathRec.sample(b.open, { nowMs: Date.now(), bid: Number(side === 'UP' ? b.quote?.upBid : b.quote?.downBid), net: cm150OpenNet(b) });
+    } catch {}
     if (b.open.cm150Notice) { addLog(b, b.open.cm150Notice, 'info'); b.open.cm150Notice = null; }
     // The exit phase reads b.guardDecision, not this return value. Store it exactly as the
     // normal end of this function does, or a SELL decided here is never acted on.
