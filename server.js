@@ -2437,7 +2437,10 @@ function updateExitDecision(b,m,side,now){
       stop: b.settings?.cm150StopEnabled === true }); // v280 Paper test: stop and break-even lock are OFF unless a setting turns them on.
     if (hit) { d.action = hit.action; d.reason = hit.reason; d.exitKind = hit.exitKind; }
     try { // v282 read-only price path. Never used in a decision.
-      PathRec.sample(b.open, { nowMs: Date.now(), bid: Number(side === 'UP' ? b.quote?.upBid : b.quote?.downBid), net: cm150OpenNet(b) });
+      const _pm = marketFeed(b).snapshot(b.market?.strike, b.quote?.ts);
+      const _pk = typeof indexFeed !== 'undefined' ? indexFeed.snapshot(b) : null;
+      PathRec.sample(b.open, { nowMs: Date.now(), bid: Number(side === 'UP' ? b.quote?.upBid : b.quote?.downBid), net: cm150OpenNet(b),
+        spot: _pm && _pm.ready === true ? _pm.nowDiff : null, kalshi: _pk ? _pk.nowDiff : null });
     } catch {}
     if (b.open.cm150Notice) { addLog(b, b.open.cm150Notice, 'info'); b.open.cm150Notice = null; }
     // The exit phase reads b.guardDecision, not this return value. Store it exactly as the
