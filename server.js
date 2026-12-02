@@ -1560,8 +1560,8 @@ function evaluateCm150Matrix(b, m, sr) {
     exitChecks = [
       { label: 'Net now / peak', pass: true, val: `${usd(net)} / ${usd(pk)}` },
       { label: 'Barrier +$1.50 armed (needs +$1.50 peak)', pass: !!o.cm150Armed, val: o.cm150Armed ? `ARMED · floor ${usd(Number(o.cm150Barrier))} (follows peak)` : 'not yet' },
-      { label: 'Break-even lock (needs +$0.75 peak)', pass: !!o.cm150BeArmed, val: o.cm150BeArmed ? `ARMED · near zero ${sec(o.cm150BeMs)} of 2.0s` : 'not yet' },
-      { label: 'Stop -$1.25 (3.0s)', pass: !(Number.isFinite(net) && net <= -1.25), val: `at stop ${sec(o.cm150StopMs)} of 3.0s` }
+      { label: 'Break-even lock', pass: true, val: b.settings?.cm150BreakEvenEnabled === true ? (o.cm150BeArmed ? `ARMED · near zero ${sec(o.cm150BeMs)} of 2.0s` : 'not yet') : 'OFF (hold test)' },
+      { label: 'Stop -$1.25 (3.0s)', pass: true, val: b.settings?.cm150StopEnabled === true ? `at stop ${sec(o.cm150StopMs)} of 3.0s` : 'OFF (hold test)' }
     ];
   }
   return { profile: 'Crowd Momentum +$1.50', rules: sr, up: Cm150.sideChecks('UP', p), down: Cm150.sideChecks('DOWN', p), exitChecks };
@@ -2423,8 +2423,8 @@ function updateExitDecision(b,m,side,now){
   if (isCrowdMomentum150Profile(b) && b.open) {
     const hit = Cm150Exit.step(b.open, {
       side, bidCents: Number(side === 'UP' ? b.quote?.upBid : b.quote?.downBid), feeFn: feeFor, nowMs: Date.now(),
-      fastDrop: b.settings?.cm150FastDropEnabled !== false, breakEven: b.settings?.cm150BreakEvenEnabled !== false,
-      stop: b.settings?.cm150StopEnabled !== false });
+      fastDrop: b.settings?.cm150FastDropEnabled !== false, breakEven: b.settings?.cm150BreakEvenEnabled === true,
+      stop: b.settings?.cm150StopEnabled === true }); // v280 Paper test: stop and break-even lock are OFF unless a setting turns them on.
     if (hit) { d.action = hit.action; d.reason = hit.reason; d.exitKind = hit.exitKind; }
     if (b.open.cm150Notice) { addLog(b, b.open.cm150Notice, 'info'); b.open.cm150Notice = null; }
     // The exit phase reads b.guardDecision, not this return value. Store it exactly as the
