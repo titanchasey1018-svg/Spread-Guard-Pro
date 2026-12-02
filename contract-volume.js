@@ -17,7 +17,10 @@ function parseTrades(rows,ticker){
       !Number.isFinite(count)||count<=0||typeof r.created_time!=='string'||
       !Number.isFinite(ts)||typeof r.trade_id!=='string'||!r.trade_id)
       throw Error('Trade history contains an invalid count, timestamp or direction.');
-    const t={id:r.trade_id,ts,count,side:raw==='yes'?'UP':'DOWN'};
+    // v281: price of the taker's side, in 1/10000 dollar, or null. Used only for the dollar-flow record.
+    const pr=Number(raw==='yes'?r.yes_price_dollars:r.no_price_dollars);
+    const px=Number.isFinite(pr)&&pr>0&&pr<1?Math.round(pr*10000):null;
+    const t={id:r.trade_id,ts,count,side:raw==='yes'?'UP':'DOWN',px};
     if(trades.has(t.id)&&JSON.stringify(trades.get(t.id))!==JSON.stringify(t))
       throw Error('Conflicting duplicate trade data.');
     trades.set(t.id,t);
