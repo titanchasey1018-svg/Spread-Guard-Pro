@@ -43,6 +43,7 @@ function trades(history, { mode, profile } = {}) {
     if (Number.isFinite(r.cm150Peak) && (t.peak == null || r.cm150Peak > t.peak)) t.peak = r.cm150Peak;
     if (Number.isFinite(r.cm150Trough) && (t.trough == null || r.cm150Trough < t.trough)) t.trough = r.cm150Trough;
     if (t.flow == null && r.entryFlow) t.flow = r.entryFlow;
+    if (Array.isArray(r.path) && r.path.length > (t.pathN || 0)) t.pathN = r.path.length;
     if (r.postExit) t.after = r.postExit;
     if (t.dist == null && r.entryPrices && r.entryPrices.now != null && Number.isFinite(Number(r.entryPrices.now))) t.dist = Math.abs(Number(r.entryPrices.now));
     if (t.tally === 'unknown' && r.entryTally) t.tally = EntryTally.label(r.entryTally);
@@ -89,6 +90,7 @@ function report(history, opts = {}) {
     byAskPrice: group(ts, ASK, t => (Number.isFinite(t.entry) ? t.entry * 100 : null)),
     byPeak: group(ts, PEAK, t => t.peak),
     byDistance: group(ts, DIST, t => (Number.isFinite(t.dist) ? t.dist : null)),
+    paths: { trades: ts.filter(t => t.pathN > 0).length, of: ts.length, samples: ts.reduce((a, t) => a + (t.pathN || 0), 0) },
     byDip: group(ts, DIP, t => (Number.isFinite(t.trough) ? t.trough : null)), whatIf: whatIf(ts),
     byFlowWholeDollars: group(ts, FLOW, t => (t.flow ? t.flow.ownWholeDollarsPct ?? null : null)),
     byFlowRecentDollars: group(ts, FLOW, t => (t.flow ? t.flow.ownRecentDollarsPct ?? null : null)),
@@ -111,7 +113,7 @@ function text(rep) {
   const line = r => `${r.label.padEnd(14)}${String(r.n).padStart(4)}  win ${r.winPct == null ? '  - ' : String(r.winPct).padStart(5) + '%'}  net ${(r.pnl >= 0 ? '+' : '-') + '$' + Math.abs(r.pnl).toFixed(2)}`
     .padEnd(52) + `  avg ${r.avg == null ? '-' : (r.avg >= 0 ? '+' : '-') + '$' + Math.abs(r.avg).toFixed(2)}${r.lowSample && r.n ? '  (low sample)' : ''}`;
   const sec = (title, rows) => [title, ...rows.filter(r => r.n).map(line), ''].join('\n');
-  return [`TOTAL\n${line({ label: 'all trades', ...rep.total })}\n`, sec('BY ENTRY TIME', rep.byEntryTime), sec('BY ENTRY ASK', rep.byAskPrice), sec('BY PROFIT PEAK (HOW HIGH THE TRADE GOT)', rep.byPeak), sec('BY DISTANCE FROM TARGET AT ENTRY (COINBASE NOW, EITHER SIDE)', rep.byDistance), sec('BY WORST DIP BEFORE THE EXIT (AFTER FEES)', rep.byDip || []), dipWhatIf(rep.whatIf), sec('BY WHOLE-MARKET DOLLAR FLOW TOWARD YOUR SIDE AT ENTRY', rep.byFlowWholeDollars || []), sec('BY LAST-60S DOLLAR FLOW TOWARD YOUR SIDE AT ENTRY', rep.byFlowRecentDollars || []), sec('BY TALLY AND PRICE FAVORITE', rep.byTally), sec('BY EXIT', rep.byExit), after(rep.byAftermath),
+  return [`TOTAL\n${line({ label: 'all trades', ...rep.total })}\n`, sec('BY ENTRY TIME', rep.byEntryTime), sec('BY ENTRY ASK', rep.byAskPrice), sec('BY PROFIT PEAK (HOW HIGH THE TRADE GOT)', rep.byPeak), sec('BY DISTANCE FROM TARGET AT ENTRY (COINBASE NOW, EITHER SIDE)', rep.byDistance), (rep.paths ? `PRICE PATHS SAVED: ${rep.paths.trades} of ${rep.paths.of} trades, ${rep.paths.samples} samples\n` : ''), sec('BY WORST DIP BEFORE THE EXIT (AFTER FEES)', rep.byDip || []), dipWhatIf(rep.whatIf), sec('BY WHOLE-MARKET DOLLAR FLOW TOWARD YOUR SIDE AT ENTRY', rep.byFlowWholeDollars || []), sec('BY LAST-60S DOLLAR FLOW TOWARD YOUR SIDE AT ENTRY', rep.byFlowRecentDollars || []), sec('BY TALLY AND PRICE FAVORITE', rep.byTally), sec('BY EXIT', rep.byExit), after(rep.byAftermath),
     `Groups under ${rep.minSample} trades are marked low sample. Do not change rules from them.`].join('\n');
 }
 module.exports = { entryMinutes, exitKind, trades, report, text, MIN_SAMPLE };
