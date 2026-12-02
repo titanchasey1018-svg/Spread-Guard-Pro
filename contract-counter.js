@@ -1,5 +1,6 @@
 'use strict';
 const {parseTrades}=require('./contract-volume');
+const RECENT_KEEP=90000;
 const REFRESH=5000,OVERLAP=15000,MAX_AGE=20000,PAGE_GAP=1000;
 
 class ContractCounter {
@@ -20,7 +21,14 @@ class ContractCounter {
       return {status:'unavailable'};
     if(!e?.data)return {status:'loading',pages:e?.progress||0};
     const {up,down,asOf}=e.data,total=up+down;
-    return {status:total?'ready':'empty',up:up/100,down:down/100,total:total/100,
+    // v281 read-only: dollars (count x price) for the whole market, and the last 60s before asOf.
+    const rc=(e.data.recent||[]).filter(x=>x.ts>asOf-60000&&x.ts<=asOf);
+    const rcOk=rc.every(x=>x.px!==null);
+    const sum=(s,f)=>rc.filter(x=>x.side===s).reduce((a,x)=>a+f(x),0);
+    const flow={usdOk:e.data.usdOk===true,upUsd:e.data.upUsd/1e6,downUsd:e.data.downUsd/1e6,
+      recent:{n:rc.length,up:sum('UP',x=>x.count)/100,down:sum('DOWN',x=>x.count)/100,
+        usdOk:rcOk,upUsd:rcOk?sum('UP',x=>x.count*x.px)/1e6:null,downUsd:rcOk?sum('DOWN',x=>x.count*x.px)/1e6:null}};
+    return {flow,status:total?'ready':'empty',up:up/100,down:down/100,total:total/100,
       net:(up-down)/100,upPercent:total?up/total*100:null,downPercent:total?down/total*100:null,
       asOf,ticker:m.ticker};
   }
@@ -73,6 +81,9 @@ class ContractCounter {
         if(!complete){e.next=this.clock()+PAGE_GAP;e.progress=bf.pages;return;}
         const {asOf,from}=bf;
         let up=e.data?.up??0,down=e.data?.down??0;
+        // v281 read-only dollar totals (1e-6 dollar units) and a short recent window. They never change up/down.
+        let upUsd=e.data?.upUsd??0,downUsd=e.data?.downUsd??0,usdOk=e.data?.usdOk??true;
+        const recent=[...(e.data?.recent||[])];
         const ids=new Map(e.data?.ids);
         for(const t of bf.rows.values()){
           if(t.ts<from||t.ts>asOf||t.ts>=m.closeTime)continue;
@@ -85,11 +96,14 @@ class ContractCounter {
           if(count<1||!Number.isSafeInteger(count)||Math.abs(count/100-t.count)>1e-8)
             throw Error('Invalid contract precision');
           if(t.side==='UP')up+=count;else down+=count;
+          if(Number.isFinite(t.px)){const u=count*t.px;if(t.side==='UP')upUsd+=u;else downUsd+=u;}else usdOk=false;
+          recent.push({ts:t.ts,side:t.side,count,px:Number.isFinite(t.px)?t.px:null});
           ids.set(t.id,t);
         }
         if(!Number.isSafeInteger(up+down))throw Error('Count overflow');
         for(const [id,t] of ids)if(t.ts<asOf-OVERLAP)ids.delete(id);
-        e.data={asOf,up,down,ids};e.error=false;e.bf=null;e.progress=0;
+        const keepFrom=asOf-RECENT_KEEP;
+        e.data={asOf,up,down,ids,upUsd,downUsd,usdOk,recent:recent.filter(x=>x.ts>=keepFrom)};e.error=false;e.bf=null;e.progress=0;
       }catch(err){
         if(err.status!==429)e.bf=null;
         e.error=true;e.next=this.clock()+(err.status===429?15000:REFRESH);

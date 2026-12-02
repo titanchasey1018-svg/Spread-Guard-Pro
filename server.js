@@ -34,6 +34,7 @@ const {ContractVolumeFeed}=require('./contract-volume');
 const contractVolume=new ContractVolumeFeed((env,apiPath)=>kalshi(env,'GET',apiPath));
 const sellContractVolume=new ContractVolumeFeed((env,apiPath)=>kalshi(env,'GET',apiPath));
 const {ContractCounter}=require('./contract-counter');
+const EntryFlow=require('./entry-flow');
 const contractCounter=new ContractCounter((env,apiPath)=>kalshi(env,'GET',apiPath));
 const Profiles = require('./settings-profiles');
 const {SharedProfileLibrary}=require('./shared-profiles');
@@ -457,6 +458,10 @@ function ledgerBuy(b, f) {
       const ps=PriceSnap.build(m,typeof indexFeed!=='undefined'?indexFeed.snapshot(b):null,Date.now());
       if(ps){b.open.entryPrices=ps;addLog(b,`Entry prices (${side==='yes'?'UP':'DOWN'}): ${PriceSnap.label(ps)}`,'info');}
     }catch{}
+    try{ // Read-only record of dollar and last-60s contract flow at entry. Never used in a decision.
+      const fl=EntryFlow.build(side,b.showContractCounter?contractCounter.snapshot(envOf(b),b.market):null,Date.now());
+      if(fl){b.open.entryFlow=fl;addLog(b,`Entry flow (${side==='yes'?'UP':'DOWN'}): ${EntryFlow.label(fl)}`,'info');}
+    }catch{}
     try{ // Read-only record of the contract tally and price favorite at entry.
       const tl=EntryTally.build(side,b.showContractCounter?contractCounter.snapshot(envOf(b),b.market):null,b.quote,Date.now());
       if(tl){b.open.entryTally=tl;
@@ -504,11 +509,12 @@ function ledgerSell(b, f, how, observePostBail=recordPostBail) {
     if(exitPricesNow)addLog(b,`Exit prices (${o.side==='yes'?'UP':'DOWN'}): ${PriceSnap.label(exitPricesNow)}`,'info');}catch{}
   const exitReason = b.guardDecision?.reason || how;
   recordResult(b, { ticker: o.ticker, side: o.side, count: q, entry: c2(o.avg), exit: f.px, how, holdSeconds,
-    entryMin: TradeLog.entryMinutes(o.startedAt, o.ticker === b.market?.ticker ? b.market?.openTime : NaN, o.closeTime), profile: activeProfileName(b), cm150Peak: Number.isFinite(o.peakRealNet)?Math.round(o.peakRealNet*100)/100:null, cm150Armed: o.cm150Armed===true, cm150BeArmed: o.cm150BeArmed===true, peakNetProfit: o.peakNetProfit ?? null, exitReason, fees: entryFee + f.fee * (q / f.filled), pnl,
+    entryMin: TradeLog.entryMinutes(o.startedAt, o.ticker === b.market?.ticker ? b.market?.openTime : NaN, o.closeTime), profile: activeProfileName(b), cm150Peak: Number.isFinite(o.peakRealNet)?Math.round(o.peakRealNet*100)/100:null, cm150Trough: Number.isFinite(o.troughRealNet)?Math.round(o.troughRealNet*100)/100:null, cm150Armed: o.cm150Armed===true, cm150BeArmed: o.cm150BeArmed===true, peakNetProfit: o.peakNetProfit ?? null, exitReason, fees: entryFee + f.fee * (q / f.filled), pnl,
     tradeId:o.tradeId||`${o.mode||b.settings.mode}:${o.ticker}:${o.startedAt||0}`,
     completed,tradePnl:o.realizedPnl,soldNow:sale.now,soldNowAt:soldAt,
     ...(o.entryTally?{entryTally:o.entryTally}:{}),
     ...(o.entryPrices?{entryPrices:o.entryPrices}:{}),
+    ...(o.entryFlow?{entryFlow:o.entryFlow}:{}),
     ...(exitPricesNow?{exitPrices:exitPricesNow}:{}),
     ...(o.entryNowChop?{entryNowChop:o.entryNowChop}:{}),
     ...(o.entryVolatility?{entryVolatility:o.entryVolatility}:{}),
@@ -550,12 +556,13 @@ async function settleLedger(b) {
       const prevMode = b.settings.mode; b.settings.mode = it.mode || prevMode;
       recordResult(b, { ticker: it.ticker, side: it.side, count: it.count, entry: c2(it.avg), exit: payout ? 1 : 0,
         entryMin: TradeLog.entryMinutes(it.startedAt, NaN, it.closeTime), profile: activeProfileName(b),
-        cm150Peak: Number.isFinite(it.peakRealNet)?Math.round(it.peakRealNet*100)/100:null, cm150Armed: it.cm150Armed===true, cm150BeArmed: it.cm150BeArmed===true,
+        cm150Peak: Number.isFinite(it.peakRealNet)?Math.round(it.peakRealNet*100)/100:null, cm150Trough: Number.isFinite(it.troughRealNet)?Math.round(it.troughRealNet*100)/100:null, cm150Armed: it.cm150Armed===true, cm150BeArmed: it.cm150BeArmed===true,
         how: won ? 'won' : 'lost', fees: it.fee, pnl: payout - it.avg * it.count - it.fee,
         completed:true,tradeId:it.tradeId,
         tradePnl:payout-it.avg*it.count-it.fee+(it.realizedPnl||0),
         ...(it.entryTally?{entryTally:it.entryTally}:{}),
         ...(it.entryPrices?{entryPrices:it.entryPrices}:{}),
+        ...(it.entryFlow?{entryFlow:it.entryFlow}:{}),
         ...(it.entryNowChop?{entryNowChop:it.entryNowChop}:{}),
         ...(it.entryVolatility?{entryVolatility:it.entryVolatility}:{}),
         entryProfile: it.entryProfile || null,
