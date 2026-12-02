@@ -1,0 +1,113 @@
+'use strict';
+// Read-only what-if replay of saved trade paths. Never used in an entry or exit decision.
+// A path sample is [seconds since buy, bid cents, net cents after fees, Coinbase Now vs target $, Kalshi Now vs target $].
+// Approximations (all reported): each sample is held until the next one; the net of a sample is the whole-position
+// net if sold at that bid; paths end at the real exit, so a rule that would hold LONGER than the real trade cannot be
+// finished from the path and is counted as "unknown", never guessed; fills, slippage and quote delay are not modelled.
+const EntryTally = require('./entry-tally');
+const CONFIRM_S = 3, MIN_SAMPLE = 10;
+const r2 = x => Math.round(x * 100) / 100;
+
+function trades(history, { mode, profile } = {}) {
+  const map = new Map();
+  for (const r of history || []) {
+    if (!r || !Number.isFinite(r.pnl)) continue;
+    if (mode && r.mode && r.mode !== mode) continue;
+    if (profile && !String(r.profile || '').toLowerCase().includes(String(profile).toLowerCase())) continue;
+    const id = r.tradeId || `${r.ticker}:${r.at}`;
+    const t = map.get(id) || { id, pnl: 0, entry: r.entry, side: r.side, tally: EntryTally.label(r.entryTally), path: null, exit: String(r.exitReason || r.how || '') };
+    t.pnl += r.pnl; t.exit = String(r.exitReason || r.how || t.exit);
+    if (Array.isArray(r.path) && (!t.path || r.path.length > t.path.length)) t.path = r.path;
+    if (t.tally === 'unknown' && r.entryTally) t.tally = EntryTally.label(r.entryTally);
+    map.set(id, t);
+  }
+  return [...map.values()];
+}
+// First time a condition holds continuously for CONFIRM_S seconds, using the step view of the samples.
+// Returns the sample index in effect at the confirmation moment, or -1. The last sample is not confirmed
+// beyond its own time because how long it lasted is not recorded.
+function confirmed(path, test) {
+  for (let i = 0; i < path.length; i++) {
+    if (!test(path[i], i)) continue;
+    const t0 = path[i][0], tc = t0 + CONFIRM_S;
+    let k = i, ok = true;
+    for (let j = i + 1; j < path.length && path[j][0] <= tc; j++) { if (!test(path[j], j)) { ok = false; break; } k = j; }
+    if (!ok) continue;
+    if (path[path.length - 1][0] < tc) continue;
+    return k;
+  }
+  return -1;
+}
+const firstWhere = (path, test) => path.findIndex(test);
+
+// Each rule returns { kind: 'exit', pnl } (fires), { kind: 'same' } (never fires before the real exit),
+// { kind: 'unknown' } (would still be holding when the saved path ends) or { kind: 'skip' } (data missing).
+function stopRule(x) {
+  return t => { const p = t.path; const i = confirmed(p, s => s[2] <= -x * 100);
+    return i >= 0 ? { kind: 'exit', pnl: p[i][2] / 100 } : { kind: 'same' }; };
+}
+function barrierRule(keep, arm = 150) {
+  return t => { const p = t.path; let peak = -1e9;
+    for (const s of p) { peak = Math.max(peak, s[2]); if (peak >= arm && s[2] <= keep * peak) return { kind: 'exit', pnl: s[2] / 100 }; }
+    return /barrier/i.test(t.exit) ? { kind: 'unknown' } : { kind: 'same' }; };
+}
+function spotRule(cushion) {
+  return t => { const p = t.path; if (t.side !== 'yes' && t.side !== 'no') return { kind: 'skip' };
+    if (!p.some(s => Number.isFinite(s[3]))) return { kind: 'skip' };
+    const bad = s => Number.isFinite(s[3]) && (t.side === 'yes' ? s[3] < -cushion : s[3] > cushion);
+    const i = confirmed(p, bad);
+    return i >= 0 ? { kind: 'exit', pnl: p[i][2] / 100 } : { kind: 'same' }; };
+}
+function bidRule(c) {
+  return t => { const p = t.path; const i = firstWhere(p, s => s[1] >= c);
+    return i >= 0 ? { kind: 'exit', pnl: p[i][2] / 100 } : { kind: 'same' }; };
+}
+const RULES = [
+  ['stop at -$3 (3s confirm)', stopRule(3)], ['stop at -$4 (3s confirm)', stopRule(4)], ['stop at -$5 (3s confirm)', stopRule(5)],
+  ['barrier keeps 50% of peak (arms +$1.50)', barrierRule(0.5)], ['barrier keeps 70% of peak (arms +$1.50)', barrierRule(0.7)],
+  ['spot reversal, $0 past target (3s)', spotRule(0)], ['spot reversal, $10 past target (3s)', spotRule(10)],
+  ['spot reversal, $25 past target (3s)', spotRule(25)], ['spot reversal, $50 past target (3s)', spotRule(50)],
+  ['sell when bid reaches 93c', bidRule(93)], ['sell when bid reaches 90c', bidRule(90)],
+];
+function replay(ts) {
+  const withPath = ts.filter(t => Array.isArray(t.path) && t.path.length >= 2);
+  const rules = RULES.map(([label, fn]) => {
+    let fired = 0, same = 0, unknown = 0, skipped = 0, actualFired = 0, replayFired = 0, firedWins = 0, firedLosses = 0, sameActual = 0;
+    let decided = 0, actualDecided = 0, replayDecided = 0;
+    for (const t of withPath) {
+      const o = fn(t);
+      if (o.kind === 'unknown') { unknown++; continue; }
+      if (o.kind === 'skip') { skipped++; continue; }
+      decided++; actualDecided += t.pnl;
+      if (o.kind === 'exit') { fired++; actualFired += t.pnl; replayFired += o.pnl; replayDecided += o.pnl; if (t.pnl > 0.005) firedWins++; else firedLosses++; }
+      else { same++; sameActual += t.pnl; replayDecided += t.pnl; }
+    }
+    return { label, tradesWithPath: withPath.length, decided, fired, firedWereWins: firedWins, firedWereLosses: firedLosses, same, unknown, skipped,
+      actualOnFired: r2(actualFired), replayOnFired: r2(replayFired), actualOnDecided: r2(actualDecided), replayOnDecided: r2(replayDecided), change: r2(replayDecided - actualDecided) };
+  });
+  const stat = list => ({ n: list.length, wins: list.filter(t => t.pnl > 0.005).length, pnl: r2(list.reduce((a, t) => a + t.pnl, 0)) });
+  const withAsk = ts.filter(t => Number.isFinite(t.entry));
+  const filters = [
+    { label: 'ask under 70c', keep: stat(withAsk.filter(t => t.entry * 100 < 70)), skip: stat(withAsk.filter(t => t.entry * 100 >= 70)), noData: ts.length - withAsk.length },
+    { label: 'with tally and with favorite only', keep: stat(ts.filter(t => t.tally === 'with tally, with favorite')), skip: stat(ts.filter(t => t.tally !== 'with tally, with favorite' && t.tally !== 'unknown')), noData: ts.filter(t => t.tally === 'unknown').length },
+  ];
+  return { total: { trades: ts.length, ...stat(ts) }, pathTrades: withPath.length, noPath: ts.length - withPath.length, rules, filters, minSample: MIN_SAMPLE };
+}
+const usd = x => (x >= 0 ? '+' : '-') + '$' + Math.abs(x).toFixed(2);
+function text(rep) {
+  const L = [];
+  L.push('TRADE REPLAY (WHAT-IF ON SAVED PRICE PATHS; READ-ONLY)');
+  L.push(`all trades ${rep.total.trades}, ${rep.total.wins} wins, ${usd(rep.total.pnl)}. Trades with a saved path: ${rep.pathTrades}. Without: ${rep.noPath} (left out of the rules below).`);
+  L.push(`Fewer than ${rep.minSample} trades with a path is too few to judge anything.`, '');
+  L.push('EXIT RULES (only trades with a path; "unknown" = rule would still be holding when the saved path ends, so left out)');
+  for (const r of rep.rules) {
+    L.push(r.label);
+    L.push(`  fires in ${r.fired} of ${r.decided} decided (${r.unknown} unknown, ${r.skipped} no data). Of those that fired: ${r.firedWereWins} really ended as wins, ${r.firedWereLosses} as losses.`);
+    L.push(`  on the fired trades: real ${usd(r.actualOnFired)}, replay ${usd(r.replayOnFired)}. On all decided: real ${usd(r.actualOnDecided)}, replay ${usd(r.replayOnDecided)}, change ${usd(r.change)}`);
+  }
+  L.push('', 'ENTRY FILTERS (all trades with the data)');
+  for (const f of rep.filters) L.push(`${f.label}: kept ${f.keep.n} trades, ${f.keep.wins} wins, ${usd(f.keep.pnl)}. Skipped ${f.skip.n} trades, ${f.skip.wins} wins, ${usd(f.skip.pnl)}. No data: ${f.noData}.`);
+  L.push('', 'LIMITS: each path sample is held until the next; the exit is priced at the saved bid and net, with no slippage or quote delay; a rule that would hold longer than the real trade is not finished from the path. Do not change rules from small samples.');
+  return L.join('\n');
+}
+module.exports = { trades, replay, text, confirmed, CONFIRM_S, MIN_SAMPLE };

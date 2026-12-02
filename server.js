@@ -19,6 +19,7 @@ const PriceSnap = require('./price-snapshot');
 const PostExit = require('./post-exit');
 const Cm150Exit = require('./cm150-exit');
 const TradeLog = require('./trade-log');
+const TradeReplay = require('./trade-replay');
 const EntryTally = require('./entry-tally');
 const LowHighSpread = require('./public/low-high-spread');
 const Buy = require('./public/buy-signal');
@@ -3264,6 +3265,12 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/trade-log' && req.method === 'GET') {
       const rep = TradeLog.report(b.history, { mode: url.searchParams.get('mode') || b.settings.mode, profile: url.searchParams.get('profile') || '' });
       if (url.searchParams.get('format') === 'text') { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(TradeLog.text(rep) + '\n'); }
+      return send(res, 200, rep);
+    }
+    // Read-only. /api/trade-replay?profile=crowd&format=text
+    if (url.pathname === '/api/trade-replay' && req.method === 'GET') {
+      const rep = TradeReplay.replay(TradeReplay.trades(b.history, { mode: url.searchParams.get('mode') || b.settings.mode, profile: url.searchParams.get('profile') || '' }));
+      if (url.searchParams.get('format') === 'text') { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(TradeReplay.text(rep) + '\n'); }
       return send(res, 200, rep);
     }
     if (url.pathname === '/api/exit-audit' && req.method === 'GET') {
