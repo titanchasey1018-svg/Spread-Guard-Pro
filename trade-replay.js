@@ -15,8 +15,9 @@ function trades(history, { mode, profile } = {}) {
     if (mode && r.mode && r.mode !== mode) continue;
     if (profile && !String(r.profile || '').toLowerCase().includes(String(profile).toLowerCase())) continue;
     const id = r.tradeId || `${r.ticker}:${r.at}`;
-    const t = map.get(id) || { id, pnl: 0, entry: r.entry, side: r.side, tally: EntryTally.label(r.entryTally), path: null, exit: String(r.exitReason || r.how || '') };
+    const t = map.get(id) || { id, pnl: 0, entry: r.entry, side: r.side, entryMin: Number.isFinite(r.entryMin) ? r.entryMin : null, tally: EntryTally.label(r.entryTally), path: null, exit: String(r.exitReason || r.how || '') };
     t.pnl += r.pnl; t.exit = String(r.exitReason || r.how || t.exit);
+    if (t.entryMin == null && Number.isFinite(r.entryMin)) t.entryMin = r.entryMin;
     if (Array.isArray(r.path) && (!t.path || r.path.length > t.path.length)) t.path = r.path;
     if (t.tally === 'unknown' && r.entryTally) t.tally = EntryTally.label(r.entryTally);
     map.set(id, t);
@@ -68,6 +69,17 @@ function neverGreenRule(cushion, peakMax) {
     const i = confirmed(p, bad);
     return i >= 0 ? { kind: 'exit', pnl: p[i][2] / 100 } : { kind: 'same' }; };
 }
+// v288: the same spot-reversal exit, but only while remainSec or less is left in the 15-minute market. Near the close the
+// contract bid can lag the spot (settlement is a 60-second average per the vendor, not verified here), so a reversal
+// may still be sellable at a high bid. Seconds left at a sample = 900 - minutes-in-at-buy * 60 - seconds since the buy.
+function lateSpotRule(cushion, remainSec) {
+  return t => { const p = t.path; if (t.side !== 'yes' && t.side !== 'no') return { kind: 'skip' };
+    if (!Number.isFinite(t.entryMin) || !p.some(s => Number.isFinite(s[3]))) return { kind: 'skip' };
+    const rem = s => 900 - t.entryMin * 60 - s[0];
+    const bad = s => Number.isFinite(s[3]) && rem(s) <= remainSec && (t.side === 'yes' ? s[3] < -cushion : s[3] > cushion);
+    const i = confirmed(p, bad);
+    return i >= 0 ? { kind: 'exit', pnl: p[i][2] / 100 } : { kind: 'same' }; };
+}
 function bidRule(c) {
   return t => { const p = t.path; const i = firstWhere(p, s => s[1] >= c);
     return i >= 0 ? { kind: 'exit', pnl: p[i][2] / 100 } : { kind: 'same' }; };
@@ -81,6 +93,9 @@ const RULES = [
   ['never-green bail: peak under +$0.50, spot $10 past target (3s)', neverGreenRule(10, 50)],
   ['never-green bail: peak under +$0.50, spot $25 past target (3s)', neverGreenRule(25, 50)],
   ['never-green bail: peak under +$1.00, spot $10 past target (3s)', neverGreenRule(10, 100)],
+  ['LATE spot reversal, $0 past target, last 2 min only (3s)', lateSpotRule(0, 120)],
+  ['LATE spot reversal, $10 past target, last 2 min only (3s)', lateSpotRule(10, 120)],
+  ['LATE spot reversal, $25 past target, last 2 min only (3s)', lateSpotRule(25, 120)],
   ['sell when bid reaches 93c', bidRule(93)], ['sell when bid reaches 90c', bidRule(90)],
 ];
 function replay(ts) {

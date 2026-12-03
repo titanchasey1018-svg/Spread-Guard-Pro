@@ -59,3 +59,11 @@ test('never-green section reports exchange spread and All vs target changes from
   assert.equal(r.allChange60s, -20); assert.equal(r.allChange120s, -50); assert.equal(r.allWorst, -70);
   assert.match(R.text(R.replay([t])), /exch spread change/);
 });
+test('late spot reversal fires only in the last 2 minutes and sells at the saved net', () => {
+  // bought 8.5 min in (510s), so 390s remain at the buy; the last 120s start at t=270s.
+  const early = mk([[0, 60, 0, 40, 40], [60, 55, -200, -40, -40], [100, 50, -300, -40, -40]], { entryMin: 8.5, pnl: -9.9 });
+  const late = mk([[0, 60, 0, -40, -40], [200, 100, 413, -100, -100], [300, 100, 413, 50, 50], [304, 100, 413, 60, 60], [310, 12, -830, 60, 60]], { entryMin: 8.5, side: 'no', pnl: -8.43 });
+  const none = mk([[0, 60, 0, 40, 40], [5, 60, 0, 40, 40]], { entryMin: null });
+  const rep = R.replay([early, late, none]).rules.find(x => x.label.startsWith('LATE spot reversal, $10'));
+  assert.equal(rep.fired, 1); assert.equal(rep.replayOnFired, 4.13); assert.equal(rep.actualOnFired, -8.43); assert.equal(rep.same, 1); assert.equal(rep.skipped, 1);
+});
