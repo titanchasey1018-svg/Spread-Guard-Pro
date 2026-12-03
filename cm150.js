@@ -15,7 +15,8 @@ function smoothStep(prev, ticker, rawUp, rawDn, now, tauFastSec = 2, tauSlowSec 
 }
 
 // v278 test: spot must be 25+ from target (was 5). v272: enter only 8 to 10 minutes into the market (was 5 minutes onward).
-const ENTRY = Object.freeze({ startSec: 480, endSec: 600, minPct: 60, maxPct: 97, minRise: 2.0, minAsk: 48, maxAsk: 78, spotCushion: 25 });
+// v286 test: ask ceiling 69c (was 78): the 52-trade log had 29 buys under 70c at 82.8% wins, +$34.44, and 23 at 70c or more at 47.8% wins, -$76.29.
+const ENTRY = Object.freeze({ startSec: 480, endSec: 600, minPct: 60, maxPct: 97, minRise: 2.0, minAsk: 48, maxAsk: 69, spotCushion: 25 });
 
 // Checklist for one side. entrySide() and the dashboard matrix both use this,
 // so the panel cannot disagree with the buy decision.
