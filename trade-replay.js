@@ -112,6 +112,11 @@ function replay(ts) {
 // target moved from the buy (positive = toward the bought side) and the held side's spread (ask - bid) when recorded.
 const favorable = (t, v) => (Number.isFinite(v) ? (t.side === 'yes' ? v : -v) : null);
 const at = (path, sec) => { let r = null; for (const s of path) { if (s[0] <= sec) r = s; else break; } return r; };
+const val = (t, s, i) => (i === 7 && t ? favorable(t, s[i]) : (Number.isFinite(s[i]) ? s[i] : null));
+// Change from the first recorded value, held at sec seconds; flip = All vs target toward the bought side.
+function delta(p, i, sec, t) { const first = p.find(s => val(t, s, i) != null); if (!first || p[p.length - 1][0] < sec) return null; const s = at(p, sec), v = s ? val(t, s, i) : null; return v == null ? null : r2(v - val(t, first, i)); }
+// Largest move from the first recorded value (for All vs target: the worst move away from your side).
+function worst(p, i, flip, t) { const first = p.find(s => val(t, s, i) != null); if (!first) return null; const b = val(t, first, i), vs = p.map(s => val(t, s, i)).filter(Number.isFinite).map(v => v - b); if (!vs.length) return null; return r2(flip ? Math.min(...vs) : vs.reduce((a, v) => (Math.abs(v) > Math.abs(a) ? v : a), 0)); }
 function neverGreen(ts) {
   const rows = [];
   for (const t of ts) {
@@ -125,10 +130,11 @@ function neverGreen(ts) {
     rows.push({ outcome: t.pnl > 0.005 ? 'WIN' : 'LOSS', pnl: r2(t.pnl), askAtBuy: Number.isFinite(t.entry) ? Math.round(t.entry * 100) : null,
       gapAtBuy: g0 == null ? null : r2(g0), change30s: gapAt(30), change60s: gapAt(60), change120s: gapAt(120),
       worstGapChange: g0 != null && gaps.length ? r2(Math.min(...gaps) - g0) : null, lastGapChange: g0 != null && favorable(t, last[3]) != null ? r2(favorable(t, last[3]) - g0) : null,
+      xsChange60s: delta(p, 6, 60), xsChange120s: delta(p, 6, 120), xsWorst: worst(p, 6, false), allChange60s: delta(p, 7, 60, t), allChange120s: delta(p, 7, 120, t), allWorst: worst(p, 7, true, t),
       secondsRecorded: Math.round(last[0]), spreadAtBuy: spreads.length ? spreads[0] : null, spreadMax: spreads.length ? Math.max(...spreads) : null, spreadLast: spreads.length ? spreads[spreads.length - 1] : null });
   }
   const med = a => { const v = a.filter(Number.isFinite).sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : null; };
-  const agg = o => { const g = rows.filter(r => r.outcome === o); return { n: g.length, medianChange60s: med(g.map(r => r.change60s)), medianChange120s: med(g.map(r => r.change120s)), medianWorstGapChange: med(g.map(r => r.worstGapChange)), medianSpreadAtBuy: med(g.map(r => r.spreadAtBuy)), medianSpreadMax: med(g.map(r => r.spreadMax)) }; };
+  const agg = o => { const g = rows.filter(r => r.outcome === o); return { n: g.length, medianChange60s: med(g.map(r => r.change60s)), medianChange120s: med(g.map(r => r.change120s)), medianWorstGapChange: med(g.map(r => r.worstGapChange)), medianSpreadAtBuy: med(g.map(r => r.spreadAtBuy)), medianSpreadMax: med(g.map(r => r.spreadMax)), medianXs60s: med(g.map(r => r.xsChange60s)), medianXsWorst: med(g.map(r => r.xsWorst)), medianAll60s: med(g.map(r => r.allChange60s)), medianAllWorst: med(g.map(r => r.allWorst)) }; };
   return { n: rows.length, wins: agg('WIN'), losses: agg('LOSS'), rows };
 }
 const usd = x => (x >= 0 ? '+' : '-') + '$' + Math.abs(x).toFixed(2);
@@ -146,10 +152,10 @@ function text(rep) {
   L.push('', 'ENTRY FILTERS (all trades with the data)');
   for (const f of rep.filters) L.push(`${f.label}: kept ${f.keep.n} trades, ${f.keep.wins} wins, ${usd(f.keep.pnl)}. Skipped ${f.skip.n} trades, ${f.skip.wins} wins, ${usd(f.skip.pnl)}. No data: ${f.noData}.`);
   const ng = rep.neverGreen;
-  L.push('', `NEVER-GREEN TRADES (peak under +$0.50 over the whole trade): ${ng.n} with paths. Gap = Coinbase Now vs target, positive toward your side; change is from the buy. Spread = ask minus bid of your side in cents (saved from v287 on).`);
+  L.push('', `NEVER-GREEN TRADES (peak under +$0.50 over the whole trade): ${ng.n} with paths. Gap = Coinbase Now vs target, positive toward your side; change is from the buy. Spread = ask minus bid of your side in cents. Exchange spread and All vs target are the dashboard figures; changes are from the first recorded value. Ask, exchange spread and All vs target are saved from v287 on.`);
   const f = x => (x == null ? '-' : (x > 0 ? '+' : '') + x);
-  for (const [k, g] of [['WIN', ng.wins], ['LOSS', ng.losses]]) L.push(`${k} (${g.n}): median gap change at 60s ${f(g.medianChange60s)}, at 120s ${f(g.medianChange120s)}, worst ${f(g.medianWorstGapChange)}; median spread at buy ${f(g.medianSpreadAtBuy)}c, widest ${f(g.medianSpreadMax)}c`);
-  for (const r of ng.rows) L.push(`  ${r.outcome} ${usd(r.pnl)} ask ${f(r.askAtBuy)}c gap at buy ${f(r.gapAtBuy)} | change 30s ${f(r.change30s)} 60s ${f(r.change60s)} 120s ${f(r.change120s)} worst ${f(r.worstGapChange)} last ${f(r.lastGapChange)} | spread buy ${f(r.spreadAtBuy)} max ${f(r.spreadMax)} last ${f(r.spreadLast)} | ${r.secondsRecorded}s`);
+  for (const [k, g] of [['WIN', ng.wins], ['LOSS', ng.losses]]) L.push(`${k} (${g.n}): median gap change at 60s ${f(g.medianChange60s)}, at 120s ${f(g.medianChange120s)}, worst ${f(g.medianWorstGapChange)}; median spread at buy ${f(g.medianSpreadAtBuy)}c, widest ${f(g.medianSpreadMax)}c; exchange spread change at 60s ${f(g.medianXs60s)}, biggest ${f(g.medianXsWorst)}; All vs target change at 60s ${f(g.medianAll60s)}, worst ${f(g.medianAllWorst)}`);
+  for (const r of ng.rows) L.push(`  ${r.outcome} ${usd(r.pnl)} ask ${f(r.askAtBuy)}c gap at buy ${f(r.gapAtBuy)} | change 30s ${f(r.change30s)} 60s ${f(r.change60s)} 120s ${f(r.change120s)} worst ${f(r.worstGapChange)} last ${f(r.lastGapChange)} | spread buy ${f(r.spreadAtBuy)} max ${f(r.spreadMax)} last ${f(r.spreadLast)} | exch spread change 60s ${f(r.xsChange60s)} 120s ${f(r.xsChange120s)} biggest ${f(r.xsWorst)} | All vs target change 60s ${f(r.allChange60s)} 120s ${f(r.allChange120s)} worst ${f(r.allWorst)} | ${r.secondsRecorded}s`);
   L.push('', 'LIMITS: each path sample is held until the next; the exit is priced at the saved bid and net, with no slippage or quote delay; a rule that would hold longer than the real trade is not finished from the path. Do not change rules from small samples.');
   return L.join('\n');
 }

@@ -52,3 +52,10 @@ test('never-green section reports gap change toward the bought side and the spre
   assert.equal(w.gapAtBuy, 40); assert.equal(w.change60s, 0);
   assert.match(R.text(R.replay([lose, down])), /NEVER-GREEN TRADES/);
 });
+test('never-green section reports exchange spread and All vs target changes from the first recorded value', () => {
+  const t = mk([[0, 60, -20, 40, 40, 62, 5, 30], [31, 50, -300, 10, 10, 54, 9, 10], [61, 40, -500, -20, -20, 48, 14, -20], [130, 30, -700, -50, -50, 36, 20, -40]], { pnl: -9.9 });
+  const r = R.replay([t]).neverGreen.rows[0];
+  assert.equal(r.xsChange60s, 4); assert.equal(r.xsChange120s, 9); assert.equal(r.xsWorst, 15);
+  assert.equal(r.allChange60s, -20); assert.equal(r.allChange120s, -50); assert.equal(r.allWorst, -70);
+  assert.match(R.text(R.replay([t])), /exch spread change/);
+});
