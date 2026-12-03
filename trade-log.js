@@ -24,6 +24,7 @@ function exitKind(r) {
   const t = String(r.exitReason || r.how || '');
   if (/^(won|lost)$/.test(r.how)) return 'settled';
   if (/Fast-Drop/i.test(t)) return 'fast-drop';
+  if (/Spot-Reversal/i.test(t)) return 'spot-reversal';
   if (/Break-Even/i.test(t)) return 'break-even';
   if (/\+\$1\.50 Barrier/i.test(t)) return 'barrier +1.50';
   if (/-\$1\.25 Stop/i.test(t)) return 'stop -1.25';

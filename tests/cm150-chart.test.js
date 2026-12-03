@@ -38,7 +38,7 @@ test('Crowd Momentum position hides BARRIER and $ BAR labels and shows its own e
   const t = run(CM, true);
   assert.ok(!/BARRIER/.test(t)); assert.ok(!/ BAR /.test(t));
   assert.match(t, /CM net \/ peak \+\$2\.10 \/ \+\$0\.70/);
-  assert.match(t, /Barrier \+\$1\.50 waiting · Break-even ARMED/);
+  assert.match(t, /Barrier \+\$1\.50 waiting · BE on · Stop on/);
 });
 test('other profiles keep the old barrier labels and show no CM status', () => {
   const t = run({ profile: 'Work 2', exitChecks: [{ val: 'x' }] }, true);
