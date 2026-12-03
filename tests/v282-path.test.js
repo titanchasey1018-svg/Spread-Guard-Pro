@@ -14,7 +14,7 @@ test('records on a bid change and on the heartbeat, not on every tick', () => {
   assert.ok(at(800, 62, 0.1));
   assert.ok(!at(3000, 62, 0.1));
   assert.ok(at(5900, 62, 0.1), 'heartbeat after 5s');
-  assert.deepEqual(o.path, [[0, 60, -50, null, null], [0.8, 62, 10, null, null], [5.9, 62, 10, null, null]]);
+  assert.deepEqual(o.path, [[0, 60, -50, null, null, null], [0.8, 62, 10, null, null, null], [5.9, 62, 10, null, null, null]]);
 });
 test('a missing or invalid bid or net is skipped, never guessed', () => {
   const o = { startedAt: 1000 };
@@ -53,12 +53,12 @@ test('v283: samples carry the Coinbase and Kalshi spot, and a $2 spot move adds 
   assert.ok(P.sample(o, { nowMs: 0, bid: 60, net: 0, spot: -30.123, kalshi: -28 }));
   assert.ok(!P.sample(o, { nowMs: 500, bid: 60, net: 0, spot: -29.5, kalshi: -28 }));
   assert.ok(P.sample(o, { nowMs: 1000, bid: 60, net: 0, spot: -27.5, kalshi: -26 }));
-  assert.deepEqual(o.path, [[0, 60, 0, -30.12, -28], [1, 60, 0, -27.5, -26]]);
+  assert.deepEqual(o.path, [[0, 60, 0, -30.12, -28, null], [1, 60, 0, -27.5, -26, null]]);
 });
 test('v283: a missing spot is recorded as null, never guessed', () => {
   const o = { startedAt: 0 };
   P.sample(o, { nowMs: 0, bid: 60, net: 0, spot: undefined, kalshi: '' });
-  assert.deepEqual(o.path[0].slice(3), [null, null]);
+  assert.deepEqual(o.path[0].slice(3), [null, null, null]);
 });
 test('v283: the server passes both spot figures to the recorder', () => {
   assert.match(read('server.js'), /spot: _pm && _pm\.ready === true \? _pm\.nowDiff : null, kalshi: _pk \? _pk\.nowDiff : null/);

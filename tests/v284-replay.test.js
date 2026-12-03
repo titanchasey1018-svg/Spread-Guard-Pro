@@ -40,3 +40,15 @@ test('never-green bail fires only before the trade has been green', () => {
   const r = R.replay([never, green]).rules.find(x => x.label.startsWith('never-green bail: peak under +$0.50, spot $10'));
   assert.equal(r.fired, 1); assert.equal(r.firedWereWins, 0); assert.equal(r.replayOnFired, -1); assert.equal(r.same, 1);
 });
+test('never-green section reports gap change toward the bought side and the spread, and skips green trades', () => {
+  const lose = mk([[0, 60, -20, 40, 40, 62], [31, 50, -300, 10, 10, 54], [61, 40, -500, -20, -20, 48], [130, 30, -700, -50, -50, 36]], { pnl: -9.9 });
+  const down = mk([[0, 60, -20, -40, -40, 62], [61, 50, -300, -10, -10, 55]], { side: 'no', pnl: 2 });
+  const green = mk([[0, 60, 0, 40, 40, 62], [5, 70, 200, 40, 40, 72]], { pnl: 2 });
+  const ng = R.replay([lose, down, green]).neverGreen;
+  assert.equal(ng.n, 2);
+  const l = ng.rows.find(r => r.outcome === 'LOSS');
+  assert.equal(l.gapAtBuy, 40); assert.equal(l.change60s, -30); assert.equal(l.change120s, -60); assert.equal(l.worstGapChange, -90); assert.equal(l.spreadAtBuy, 2); assert.equal(l.spreadMax, 8);
+  const w = ng.rows.find(r => r.outcome === 'WIN');
+  assert.equal(w.gapAtBuy, 40); assert.equal(w.change60s, 0);
+  assert.match(R.text(R.replay([lose, down])), /NEVER-GREEN TRADES/);
+});
