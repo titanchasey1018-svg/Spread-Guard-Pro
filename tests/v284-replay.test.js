@@ -34,3 +34,9 @@ test('the endpoint is read-only and wired', () => {
   assert.match(s, /\/api\/trade-replay' && req\.method === 'GET'/);
   assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '..', 'trade-replay.js'), 'utf8'), /require\('(fs|http|https|net)'\)/);
 });
+test('never-green bail fires only before the trade has been green', () => {
+  const never = mk([[0, 60, 0, 30, 30], [1, 50, -100, -30, -30], [5, 50, -120, -30, -30]], { pnl: -9.9 });
+  const green = mk([[0, 60, 0, 30, 30], [1, 70, 200, 30, 30], [2, 50, -100, -30, -30], [6, 50, -120, -30, -30]], { pnl: 2.4 });
+  const r = R.replay([never, green]).rules.find(x => x.label.startsWith('never-green bail: peak under +$0.50, spot $10'));
+  assert.equal(r.fired, 1); assert.equal(r.firedWereWins, 0); assert.equal(r.replayOnFired, -1); assert.equal(r.same, 1);
+});

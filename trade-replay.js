@@ -58,6 +58,16 @@ function spotRule(cushion) {
     const i = confirmed(p, bad);
     return i >= 0 ? { kind: 'exit', pnl: p[i][2] / 100 } : { kind: 'same' }; };
 }
+// Bail only for trades that were never meaningfully green: peak so far under peakMax cents AND spot past the
+// target on the wrong side by more than the cushion, for 3 seconds. A trade that has run green is never touched.
+function neverGreenRule(cushion, peakMax) {
+  return t => { const p = t.path; if (t.side !== 'yes' && t.side !== 'no') return { kind: 'skip' };
+    if (!p.some(s => Number.isFinite(s[3]))) return { kind: 'skip' };
+    const pm = []; let m = -1e9; for (const s of p) { m = Math.max(m, s[2]); pm.push(m); }
+    const bad = (s, i) => pm[i] < peakMax && Number.isFinite(s[3]) && (t.side === 'yes' ? s[3] < -cushion : s[3] > cushion);
+    const i = confirmed(p, bad);
+    return i >= 0 ? { kind: 'exit', pnl: p[i][2] / 100 } : { kind: 'same' }; };
+}
 function bidRule(c) {
   return t => { const p = t.path; const i = firstWhere(p, s => s[1] >= c);
     return i >= 0 ? { kind: 'exit', pnl: p[i][2] / 100 } : { kind: 'same' }; };
@@ -67,6 +77,10 @@ const RULES = [
   ['barrier keeps 50% of peak (arms +$1.50)', barrierRule(0.5)], ['barrier keeps 70% of peak (arms +$1.50)', barrierRule(0.7)],
   ['spot reversal, $0 past target (3s)', spotRule(0)], ['spot reversal, $10 past target (3s)', spotRule(10)],
   ['spot reversal, $25 past target (3s)', spotRule(25)], ['spot reversal, $50 past target (3s)', spotRule(50)],
+  ['never-green bail: peak under +$0.50, spot $0 past target (3s)', neverGreenRule(0, 50)],
+  ['never-green bail: peak under +$0.50, spot $10 past target (3s)', neverGreenRule(10, 50)],
+  ['never-green bail: peak under +$0.50, spot $25 past target (3s)', neverGreenRule(25, 50)],
+  ['never-green bail: peak under +$1.00, spot $10 past target (3s)', neverGreenRule(10, 100)],
   ['sell when bid reaches 93c', bidRule(93)], ['sell when bid reaches 90c', bidRule(90)],
 ];
 function replay(ts) {
