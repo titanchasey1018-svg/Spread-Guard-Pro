@@ -4,7 +4,9 @@
 // Returns null to hold, or { action:'SELL', reason, exitKind }.
 // Share of the peak profit the barrier keeps once armed (70% of peak, never below +$1.50).
 const TRAIL_KEEP = 0.70;
-function step(open, { side, bidCents, feeFn, nowMs, fastDrop = true, breakEven = true, stop = true }) {
+// v289 Paper test: sell when Coinbase Now is more than SPOT_CUSHION dollars past the target against the bought side for 3.0s.
+const SPOT_CUSHION = 10, SPOT_CONFIRM_MS = 3000;
+function step(open, { side, bidCents, feeFn, nowMs, fastDrop = true, breakEven = true, stop = true, spotReversal = false, spotGap = null }) {
   const bid = Number(bidCents);
   const hasBid = Number.isFinite(bid) && bid > 0 && open.count > 0;
   const net = hasBid
@@ -40,6 +42,16 @@ function step(open, { side, bidCents, feeFn, nowMs, fastDrop = true, breakEven =
         reason: `Crowd Momentum Break-Even Lock (${side}): real bid <= +$0.10 for 2.0s after +$${pk.toFixed(2)} peak (now +$${net.toFixed(2)} net).` };
     } else open.cm150BeMs = 0;
   }
+  if (spotReversal) {
+    // A missing spot is never guessed: it resets the clock instead of counting.
+    const g = spotGap === null || spotGap === undefined || spotGap === '' ? NaN : Number(spotGap);
+    const bad = Number.isFinite(g) && (side === 'UP' ? g < -SPOT_CUSHION : g > SPOT_CUSHION);
+    if (bad) {
+      open.cm150SpotMs = Number(open.cm150SpotMs || 0) + dtMs;
+      if (open.cm150SpotMs >= SPOT_CONFIRM_MS) return { action: 'SELL', exitKind: 'contract-loss',
+        reason: `Crowd Momentum Spot-Reversal (${side}): Coinbase Now ${g >= 0 ? '+' : '-'}$${Math.abs(g).toFixed(2)} vs target, more than $${SPOT_CUSHION} against the bought side for 3.0s (now ${net.toFixed(2)} net).` };
+    } else open.cm150SpotMs = 0;
+  }
   if (stop && net <= -1.25) {
     open.cm150StopMs = Number(open.cm150StopMs || 0) + dtMs;
     if (open.cm150StopMs >= 3000) return { action: 'SELL', exitKind: 'contract-loss',
@@ -56,4 +68,4 @@ function paperFill(px, action, slipCents) {
   if (!Number.isFinite(px)) return px;
   return action === 'buy' ? Math.min(99, px + slip) : Math.max(1, px - slip);
 }
-module.exports = { step, paperFill, TRAIL_KEEP };
+module.exports = { step, paperFill, TRAIL_KEEP, SPOT_CUSHION, SPOT_CONFIRM_MS };

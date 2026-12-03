@@ -120,7 +120,7 @@ function replay(ts) {
     { label: 'ask under 70c', keep: stat(withAsk.filter(t => t.entry * 100 < 70)), skip: stat(withAsk.filter(t => t.entry * 100 >= 70)), noData: ts.length - withAsk.length },
     { label: 'with tally and with favorite only', keep: stat(ts.filter(t => t.tally === 'with tally, with favorite')), skip: stat(ts.filter(t => t.tally !== 'with tally, with favorite' && t.tally !== 'unknown')), noData: ts.filter(t => t.tally === 'unknown').length },
   ];
-  return { neverGreen: neverGreen(ts), total: { trades: ts.length, ...stat(ts) }, pathTrades: withPath.length, noPath: ts.length - withPath.length, rules, filters, minSample: MIN_SAMPLE };
+  return { neverGreen: neverGreen(ts), notGreenAt: notGreenAt(ts), total: { trades: ts.length, ...stat(ts) }, pathTrades: withPath.length, noPath: ts.length - withPath.length, rules, filters, minSample: MIN_SAMPLE };
 }
 
 // v287: trades that never ran meaningfully green (peak under +$0.50 over the whole trade). For each: how the spot gap to the
@@ -152,6 +152,29 @@ function neverGreen(ts) {
   const agg = o => { const g = rows.filter(r => r.outcome === o); return { n: g.length, medianChange60s: med(g.map(r => r.change60s)), medianChange120s: med(g.map(r => r.change120s)), medianWorstGapChange: med(g.map(r => r.worstGapChange)), medianSpreadAtBuy: med(g.map(r => r.spreadAtBuy)), medianSpreadMax: med(g.map(r => r.spreadMax)), medianXs60s: med(g.map(r => r.xsChange60s)), medianXsWorst: med(g.map(r => r.xsWorst)), medianAll60s: med(g.map(r => r.allChange60s)), medianAllWorst: med(g.map(r => r.allWorst)) }; };
   return { n: rows.length, wins: agg('WIN'), losses: agg('LOSS'), rows };
 }
+
+// v289: trades still not green at a checkpoint (peak so far under +$0.50), split by how they finally ended, so winners and
+// losers are compared at the same moment. Gap = Coinbase Now vs target toward the bought side, change from the buy.
+const CHECKPOINTS = [60, 120];
+function notGreenAt(ts) {
+  return CHECKPOINTS.map(c => {
+    const rows = [];
+    for (const t of ts) {
+      const p = t.path; if (!Array.isArray(p) || p.length < 2 || (t.side !== 'yes' && t.side !== 'no')) continue;
+      if (p[p.length - 1][0] < c) continue;
+      const upto = p.filter(s => s[0] <= c);
+      if (Math.max(...upto.map(s => s[2])) >= 50) continue;
+      const cur = at(p, c), g0 = favorable(t, p[0][3]), gc = cur ? favorable(t, cur[3]) : null;
+      const gaps = upto.map(s => favorable(t, s[3])).filter(Number.isFinite);
+      rows.push({ outcome: t.pnl > 0.005 ? 'WIN' : 'LOSS', pnl: r2(t.pnl), netNow: r2(cur[2] / 100), bidChange: cur[1] - p[0][1],
+        gapChange: g0 != null && gc != null ? r2(gc - g0) : null, gapWorst: g0 != null && gaps.length ? r2(Math.min(...gaps) - g0) : null,
+        spread: Number.isFinite(cur[5]) ? cur[5] - cur[1] : null, xsChange: delta(p, 6, c), allChange: delta(p, 7, c, t) });
+    }
+    const med = a => { const v = a.filter(Number.isFinite).sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : null; };
+    const agg = o => { const g = rows.filter(r => r.outcome === o); return { n: g.length, netNow: med(g.map(r => r.netNow)), bidChange: med(g.map(r => r.bidChange)), gapChange: med(g.map(r => r.gapChange)), gapWorst: med(g.map(r => r.gapWorst)), spread: med(g.map(r => r.spread)), xsChange: med(g.map(r => r.xsChange)), allChange: med(g.map(r => r.allChange)) }; };
+    return { seconds: c, n: rows.length, wins: agg('WIN'), losses: agg('LOSS') };
+  });
+}
 const usd = x => (x >= 0 ? '+' : '-') + '$' + Math.abs(x).toFixed(2);
 function text(rep) {
   const L = [];
@@ -171,6 +194,11 @@ function text(rep) {
   const f = x => (x == null ? '-' : (x > 0 ? '+' : '') + x);
   for (const [k, g] of [['WIN', ng.wins], ['LOSS', ng.losses]]) L.push(`${k} (${g.n}): median gap change at 60s ${f(g.medianChange60s)}, at 120s ${f(g.medianChange120s)}, worst ${f(g.medianWorstGapChange)}; median spread at buy ${f(g.medianSpreadAtBuy)}c, widest ${f(g.medianSpreadMax)}c; exchange spread change at 60s ${f(g.medianXs60s)}, biggest ${f(g.medianXsWorst)}; All vs target change at 60s ${f(g.medianAll60s)}, worst ${f(g.medianAllWorst)}`);
   for (const r of ng.rows) L.push(`  ${r.outcome} ${usd(r.pnl)} ask ${f(r.askAtBuy)}c gap at buy ${f(r.gapAtBuy)} | change 30s ${f(r.change30s)} 60s ${f(r.change60s)} 120s ${f(r.change120s)} worst ${f(r.worstGapChange)} last ${f(r.lastGapChange)} | spread buy ${f(r.spreadAtBuy)} max ${f(r.spreadMax)} last ${f(r.spreadLast)} | exch spread change 60s ${f(r.xsChange60s)} 120s ${f(r.xsChange120s)} biggest ${f(r.xsWorst)} | All vs target change 60s ${f(r.allChange60s)} 120s ${f(r.allChange120s)} worst ${f(r.allWorst)} | ${r.secondsRecorded}s`);
+  L.push('', 'STILL NOT GREEN AT A CHECKPOINT (peak so far under +$0.50), WINNERS VS LOSERS AT THE SAME MOMENT (medians; fewer than 5 in a group is too few)');
+  for (const c of rep.notGreenAt) {
+    L.push(`at ${c.seconds}s after the buy: ${c.n} trades`);
+    for (const [k, g] of [['WIN', c.wins], ['LOSS', c.losses]]) L.push(`  ${k} (${g.n}${g.n < 5 ? ', low sample' : ''}): net now ${g.netNow == null ? '-' : usd(g.netNow)}, bid change ${f(g.bidChange)}c, gap change ${f(g.gapChange)}, worst gap change ${f(g.gapWorst)}, spread ${f(g.spread)}c, exch spread change ${f(g.xsChange)}, All vs target change ${f(g.allChange)}`);
+  }
   L.push('', 'LIMITS: each path sample is held until the next; the exit is priced at the saved bid and net, with no slippage or quote delay; a rule that would hold longer than the real trade is not finished from the path. Do not change rules from small samples.');
   return L.join('\n');
 }

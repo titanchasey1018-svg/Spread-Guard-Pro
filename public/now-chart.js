@@ -314,7 +314,7 @@
     }
     if(cmMode){
       const ec=cmExit.exitChecks,bar=ec[1]?.pass,be=ec[2]?.pass;
-      const l1=`CM net / peak ${ec[0]?.val||'--'}`,l2=`${bar?'Barrier '+(ec[1]?.val||'ARMED'):'Barrier +$1.50 waiting · Break-even '+(be?'ARMED':'waiting')} · Stop −$1.25`;
+      const tag=v=>(/^OFF/.test(String(v||''))?'OFF':'on'),sr=String(ec[4]?.val||''),l1=`CM net / peak ${ec[0]?.val||'--'}`,l2=`${bar?'Barrier '+(ec[1]?.val||'ARMED'):'Barrier +$1.50 waiting'} · BE ${tag(ec[2]?.val)} · Stop ${tag(ec[3]?.val)} · Spot-rev ${ec[4]?tag(sr):'--'}`;
       svg.append(el('rect',{x:L+8,y:T+34,width:Math.min(R-L-16,380),height:34,rx:6,fill:'rgba(15,23,20,0.86)',stroke:'#f59e0b','stroke-width':1}));
       svg.append(el('text',{x:L+16,y:T+48,fill:'#fbbf24','font-size':'10.5','font-weight':'700','font-family':'ui-monospace, SFMono-Regular, Menlo, monospace','data-testid':'cm-exit-status'},l1));
       svg.append(el('text',{x:L+16,y:T+62,fill:'#e2e8f0','font-size':'10','font-weight':'600','font-family':'ui-monospace, SFMono-Regular, Menlo, monospace'},l2));
