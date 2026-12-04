@@ -37,3 +37,12 @@ test('not-green checkpoint compares winners and losers at the same moment and le
   assert.equal(c.wins.gapChange, -10); assert.equal(c.losses.gapChange, -20); assert.equal(c.losses.bidChange, -5);
   assert.match(R.text(R.replay([win, lose, green])), /STILL NOT GREEN AT A CHECKPOINT/);
 });
+test('the checkpoint section prints how many trades each figure rests on and flags groups under 5', () => {
+  const withNew = [[0, 60, -20, 40, 40, 62, 5, 30], [30, 55, -90, 20, 20, 56, 8, 10], [70, 45, -300, 0, 0, 46, 9, -5], [130, 20, -700, -60, -60, 21, 12, -40]];
+  const old = [[0, 60, -20, 40, 40], [30, 58, -60, 30, 30], [70, 70, 50, 38, 38], [130, 99, 200, 60, 60]];
+  const rep = R.replay([mkT(withNew, -9.9), mkT(old, 2.4)]);
+  const c = rep.notGreenAt.find(x => x.seconds === 60);
+  assert.equal(c.losses.counts.allChange, 1); assert.equal(c.wins.counts.allChange, 0); assert.equal(c.wins.counts.gapChange, 1);
+  const txt = R.text(rep);
+  assert.match(txt, /All vs target change .*\[n=1, too few\]/); assert.match(txt, /trades with the data: gap/);
+});
