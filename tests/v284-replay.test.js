@@ -67,3 +67,19 @@ test('late spot reversal fires only in the last 2 minutes and sells at the saved
   const rep = R.replay([early, late, none]).rules.find(x => x.label.startsWith('LATE spot reversal, $10'));
   assert.equal(rep.fired, 1); assert.equal(rep.replayOnFired, 4.13); assert.equal(rep.actualOnFired, -8.43); assert.equal(rep.same, 1); assert.equal(rep.skipped, 1);
 });
+
+test('v291 groups trades by Eastern hour and session of the buy time', () => {
+  const sell = Date.UTC(2026, 11, 4, 15, 0, 0); // 10:00 ET
+  const a = mk([[0, 60, 0, 0, 0], [5, 60, 0, 0, 0]], { entryAt: sell - 60000, pnl: 2 });
+  const b = mk([[0, 60, 0, 0, 0], [5, 60, 0, 0, 0]], { entryAt: sell - 60000, pnl: -1 });
+  const c = mk(null, { entryAt: null });
+  const bt = R.replay([a, b, c]).byTime;
+  assert.equal(bt.n, 2); assert.equal(bt.noTime, 1);
+  assert.deepEqual(bt.hours, [{ hour: 9, n: 2, wins: 1, pnl: 1 }]);
+  assert.equal(bt.sessions.find(s => s.label.startsWith('morning')).n, 2);
+  assert.match(R.text(R.replay([a, b, c])), /RESULTS BY BUY TIME/);
+});
+test('v291 reads the buy time from the saved history rows', () => {
+  const ts = R.trades([{ tradeId: 'x', at: 1000000, holdSeconds: 100, pnl: 1 }]);
+  assert.equal(ts[0].entryAt, 900000);
+});
