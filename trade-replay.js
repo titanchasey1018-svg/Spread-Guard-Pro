@@ -15,7 +15,9 @@ function trades(history, { mode, profile } = {}) {
     if (mode && r.mode && r.mode !== mode) continue;
     if (profile && !String(r.profile || '').toLowerCase().includes(String(profile).toLowerCase())) continue;
     const id = r.tradeId || `${r.ticker}:${r.at}`;
-    const t = map.get(id) || { id, pnl: 0, entry: r.entry, side: r.side, entryMin: Number.isFinite(r.entryMin) ? r.entryMin : null, tally: EntryTally.label(r.entryTally), path: null, exit: String(r.exitReason || r.how || '') };
+    const t = map.get(id) || { id, pnl: 0, entry: r.entry, side: r.side, entryMin: Number.isFinite(r.entryMin) ? r.entryMin : null, tally: EntryTally.label(r.entryTally), path: null, entryAt: null, exit: String(r.exitReason || r.how || '') };
+    const ea = Number.isFinite(r.at) && Number.isFinite(r.holdSeconds) ? r.at - r.holdSeconds * 1000 : null;
+    if (ea != null && (t.entryAt == null || ea < t.entryAt)) t.entryAt = ea;
     t.pnl += r.pnl; t.exit = String(r.exitReason || r.how || t.exit);
     if (t.entryMin == null && Number.isFinite(r.entryMin)) t.entryMin = r.entryMin;
     if (Array.isArray(r.path) && (!t.path || r.path.length > t.path.length)) t.path = r.path;
@@ -120,7 +122,19 @@ function replay(ts) {
     { label: 'ask under 70c', keep: stat(withAsk.filter(t => t.entry * 100 < 70)), skip: stat(withAsk.filter(t => t.entry * 100 >= 70)), noData: ts.length - withAsk.length },
     { label: 'with tally and with favorite only', keep: stat(ts.filter(t => t.tally === 'with tally, with favorite')), skip: stat(ts.filter(t => t.tally !== 'with tally, with favorite' && t.tally !== 'unknown')), noData: ts.filter(t => t.tally === 'unknown').length },
   ];
-  return { neverGreen: neverGreen(ts), notGreenAt: notGreenAt(ts), total: { trades: ts.length, ...stat(ts) }, pathTrades: withPath.length, noPath: ts.length - withPath.length, rules, filters, minSample: MIN_SAMPLE };
+  return { byTime: byTime(ts), neverGreen: neverGreen(ts), notGreenAt: notGreenAt(ts), total: { trades: ts.length, ...stat(ts) }, pathTrades: withPath.length, noPath: ts.length - withPath.length, rules, filters, minSample: MIN_SAMPLE };
+}
+
+// v291: results by Eastern hour and session of the buy. Buy time = sell time minus hold time. Read-only.
+const SESSIONS = [['overnight 12am-6am', 0, 6], ['morning 6am-12pm', 6, 12], ['afternoon 12pm-6pm', 12, 18], ['evening 6pm-12am', 18, 24]];
+function etHour(ms) { const h = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: false }).format(new Date(ms)); return Number(h) % 24; }
+function byTime(ts) {
+  const withTime = ts.filter(t => Number.isFinite(t.entryAt));
+  const sum = list => ({ n: list.length, wins: list.filter(t => t.pnl > 0.005).length, pnl: r2(list.reduce((a, t) => a + t.pnl, 0)) });
+  const hrs = withTime.map(t => ({ t, h: etHour(t.entryAt) }));
+  const hours = []; for (let h = 0; h < 24; h++) { const l = hrs.filter(x => x.h === h).map(x => x.t); if (l.length) hours.push({ hour: h, ...sum(l) }); }
+  const sessions = SESSIONS.map(([label, a, b]) => ({ label, ...sum(hrs.filter(x => x.h >= a && x.h < b).map(x => x.t)) }));
+  return { n: withTime.length, noTime: ts.length - withTime.length, hours, sessions };
 }
 
 // v287: trades that never ran meaningfully green (peak under +$0.50 over the whole trade). For each: how the spot gap to the
@@ -202,6 +216,10 @@ function text(rep) {
     L.push(`at ${c.seconds}s after the buy: ${c.n} trades`);
     for (const [k, g] of [['WIN', c.wins], ['LOSS', c.losses]]) { const n = g.counts, q = (v, c) => `${v}${c < 5 ? ' [n=' + c + ', too few]' : ' [n=' + c + ']'}`; L.push(`  ${k} (${g.n}${g.n < 5 ? ', low sample' : ''}): net now ${g.netNow == null ? '-' : usd(g.netNow)} [n=${n.netNow}], bid change ${q(f(g.bidChange) + 'c', n.bidChange)}, gap change ${q(f(g.gapChange), n.gapChange)}, worst gap change ${q(f(g.gapWorst), n.gapWorst)}, spread ${q(f(g.spread) + 'c', n.spread)}, exch spread change ${q(f(g.xsChange), n.xsChange)}, All vs target change ${q(f(g.allChange), n.allChange)}`); }
   }
+  const bt = rep.byTime, hl = h => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`, pc = g => (g.n ? Math.round(100 * g.wins / g.n) + '%' : '-');
+  L.push('', `RESULTS BY BUY TIME (Eastern; buy time = sell time minus hold time; ${bt.n} trades with a time, ${bt.noTime} without). Under ${MIN_SAMPLE + 5} trades in a row is too few to judge; do not filter by time from this alone.`);
+  for (const g of bt.sessions) L.push(`${g.label}: ${g.n} trades, ${g.wins} wins (${pc(g)}), ${usd(g.pnl)}${g.n < MIN_SAMPLE + 5 ? ' [too few]' : ''}`);
+  for (const g of bt.hours) L.push(`  ${hl(g.hour)}: ${g.n} trades, ${g.wins} wins (${pc(g)}), ${usd(g.pnl)}${g.n < MIN_SAMPLE + 5 ? ' [too few]' : ''}`);
   L.push('', 'LIMITS: each path sample is held until the next; the exit is priced at the saved bid and net, with no slippage or quote delay; a rule that would hold longer than the real trade is not finished from the path. Do not change rules from small samples.');
   return L.join('\n');
 }
