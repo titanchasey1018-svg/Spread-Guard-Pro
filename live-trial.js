@@ -1,7 +1,7 @@
 'use strict';
 // v295 capped Live trial for Crowd Momentum. Pure helpers only; server.js wires them in.
 // Off by default and never persisted: the flag lives in memory and is gone after any restart.
-const LIMITS = Object.freeze({ maxContracts: 15, maxTradeDollars: 10, maxAskCents: 69, dayLossDollars: 10, mismatchGraceMs: 20000, fillsWaitMs: 8000 });
+const LIMITS = Object.freeze({ maxContracts: 15, maxTradeDollars: 10, maxAskCents: 69, dayLossDollars: 50, mismatchGraceMs: 20000, fillsWaitMs: 8000 });
 const CONFIRM = 'LIVE TRIAL 1 CONTRACT';
 
 function active(b) { return !!b && b.settings?.mode === 'live' && b.liveTrial?.on === true; }

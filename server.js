@@ -1060,7 +1060,7 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
   if (trial && action === 'buy') {
     if (b.liveTrial.halt) throw new Error(`Live trial halted: ${b.liveTrial.halt} No buy sent.`);
     if (!isCrowdMomentum150Profile(b)) throw new Error('Live trial runs only the Crowd Momentum +$1.50 profile. No buy sent.');
-    if (!LiveTrial.dayLossOk(s.safety)) throw new Error('Live trial needs the day-loss cap on at $5 or less. No buy sent.');
+    if (!LiveTrial.dayLossOk(s.safety)) throw new Error('Live trial needs the day-loss cap on at $50 or less. No buy sent.');
     const ba = LiveTrial.buyAllowed(Number(side === 'UP' ? q.upAsk : q.downAsk));
     if (!ba.ok) throw entrySignalChanged(ba.reason);
     count = LiveTrial.capCount(count, Number(side === 'UP' ? q.upAsk : q.downAsk), feeFor);

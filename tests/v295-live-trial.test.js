@@ -23,9 +23,9 @@ test('buy ceiling is 69c and an unknown ask is refused', () => {
   assert.equal(T.buyAllowed(NaN).ok, false);
   assert.equal(T.buyAllowed(0).ok, false);
 });
-test('day-loss cap must be on and at most $10', () => {
-  assert.equal(T.dayLossOk({ dayLossEnabled: true, dayLoss: 10 }), true);
-  assert.equal(T.dayLossOk({ dayLossEnabled: true, dayLoss: 25 }), false);
+test('day-loss cap must be on and at most $50', () => {
+  assert.equal(T.dayLossOk({ dayLossEnabled: true, dayLoss: 50 }), true);
+  assert.equal(T.dayLossOk({ dayLossEnabled: true, dayLoss: 75 }), false);
   assert.equal(T.dayLossOk({ dayLossEnabled: false, dayLoss: 5 }), false);
   assert.equal(T.dayLossOk(null), false);
 });
@@ -100,7 +100,7 @@ test('v298: DOWN buys use the ask book at 1 minus the capped NO limit, with the 
 
 test('v299: trade size follows the dollars-per-trade count, capped at 15 contracts and $10 all-in', () => {
   const fee = (c, p) => Math.ceil(0.07 * c * p * (1 - p) * 100) / 100;
-  assert.equal(T.LIMITS.maxContracts, 15); assert.equal(T.LIMITS.maxTradeDollars, 10); assert.equal(T.LIMITS.dayLossDollars, 10);
+  assert.equal(T.LIMITS.maxContracts, 15); assert.equal(T.LIMITS.maxTradeDollars, 10); assert.equal(T.LIMITS.dayLossDollars, 50);
   assert.equal(T.capCount(15, 60, fee), 15);           // 9.00 + 0.26 fits
   assert.equal(T.capCount(13, 69, fee), 13);           // 8.97 + 0.28 fits
   assert.equal(T.capCount(40, 50, fee), 15);           // contract cap
