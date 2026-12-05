@@ -1,7 +1,7 @@
 'use strict';
 // v295 capped Live trial for Crowd Momentum. Pure helpers only; server.js wires them in.
 // Off by default and never persisted: the flag lives in memory and is gone after any restart.
-const LIMITS = Object.freeze({ contracts: 1, maxAskCents: 69, dayLossDollars: 5, mismatchGraceMs: 20000, fillsWaitMs: 8000 });
+const LIMITS = Object.freeze({ maxContracts: 15, maxTradeDollars: 10, maxAskCents: 69, dayLossDollars: 50, mismatchGraceMs: 20000, fillsWaitMs: 8000 });
 const CONFIRM = 'LIVE TRIAL 1 CONTRACT';
 
 function active(b) { return !!b && b.settings?.mode === 'live' && b.liveTrial?.on === true; }
@@ -22,6 +22,16 @@ function buyAllowed(askCents) {
   if (!Number.isFinite(askCents) || askCents <= 0) return { ok: false, reason: 'No verified ask. No buy sent.' };
   if (askCents > LIMITS.maxAskCents) return { ok: false, reason: `Ask ${askCents}c is above the ${LIMITS.maxAskCents}c ceiling. No buy sent.` };
   return { ok: true };
+}
+
+// Size a trade: the normal dollars-per-trade count, never above the contract cap, and the whole cost
+// (price plus fee) never above the per-trade dollar cap. Returns 0 when not even one contract fits.
+function capCount(count, askCents, feeFn) {
+  const n = Math.floor(Number(count)), a = Number(askCents) / 100;
+  if (!Number.isFinite(n) || n < 1 || !Number.isFinite(a) || a <= 0 || a >= 1 || typeof feeFn !== 'function') return 0;
+  let c = Math.min(n, LIMITS.maxContracts);
+  while (c > 0 && c * a + feeFn(c, a) > LIMITS.maxTradeDollars + 1e-9) c--;
+  return c;
 }
 
 // The day-loss cap must be on and no looser than the trial limit.
@@ -74,4 +84,4 @@ function mismatch({ owned, exchange, recordedCount, recordedSide, heldSide }) {
   return null;
 }
 
-module.exports = { LIMITS, CONFIRM, active, enableBlockers, buyAllowed, dayLossOk, shardCash, ownPrice, verifyFills, mismatch };
+module.exports = { LIMITS, CONFIRM, active, enableBlockers, buyAllowed, dayLossOk, shardCash, capCount, ownPrice, verifyFills, mismatch };

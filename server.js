@@ -1060,10 +1060,11 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
   if (trial && action === 'buy') {
     if (b.liveTrial.halt) throw new Error(`Live trial halted: ${b.liveTrial.halt} No buy sent.`);
     if (!isCrowdMomentum150Profile(b)) throw new Error('Live trial runs only the Crowd Momentum +$1.50 profile. No buy sent.');
-    if (!LiveTrial.dayLossOk(s.safety)) throw new Error('Live trial needs the day-loss cap on at $5 or less. No buy sent.');
-    count = LiveTrial.LIMITS.contracts;
+    if (!LiveTrial.dayLossOk(s.safety)) throw new Error('Live trial needs the day-loss cap on at $50 or less. No buy sent.');
     const ba = LiveTrial.buyAllowed(Number(side === 'UP' ? q.upAsk : q.downAsk));
     if (!ba.ok) throw entrySignalChanged(ba.reason);
+    count = LiveTrial.capCount(count, Number(side === 'UP' ? q.upAsk : q.downAsk), feeFor);
+    if (count < 1) throw entrySignalChanged('Live trial size rule leaves no contract to buy. No buy sent.');
   }
   const _rawBase = Number(orderYesPrice());
   const _baseYes = Math.max(1, Math.min(99, Math.round(_rawBase < 1.0001 ? _rawBase * 100 : _rawBase)));
@@ -1959,7 +1960,7 @@ async function buyWithRetry(b, side) {
       const _effCents = Math.max(1, px + (s.mode === 'paper' ? 0 : Number(s.slippage) || 0));
       let count = Math.floor((Math.max(1, Number(s.dollars) - 0.45) * 100) / _effCents);
       while (count > 1 && (count * (_effCents / 100) + feeFor(count, _effCents / 100)) > (Number(s.dollars) - 0.25)) count--;
-      if (LiveTrial.active(b)) count = LiveTrial.LIMITS.contracts;
+      if (LiveTrial.active(b)) count = LiveTrial.capCount(count, px, feeFor);
       if (count < 1) { addLog(b, `Dollar amount too small to buy 1 contract at ${px}¢`, 'bad'); return false; }
       if(observationError)throw entrySignalChanged('Entry observations unavailable. No retry buy sent.');
       if(b.phase!=='MANUAL'&&!(b._smoothInstantLock&&b._smoothInstantLock.side===side&&(Date.now()-b._smoothInstantLock.ts)<=3000)){
@@ -3435,7 +3436,7 @@ const server = http.createServer(async (req, res) => {
       const cur = b.settings.safety || {};
       b.settings.safety = { ...cur, dayLossEnabled: true, dayLoss: cur.dayLossEnabled === true && Number(cur.dayLoss) > 0 ? Math.min(Number(cur.dayLoss), LiveTrial.LIMITS.dayLossDollars) : LiveTrial.LIMITS.dayLossDollars };
       b.liveTrial = { on: true, halt: null, mismatchSince: null, since: Date.now() };
-      addLog(b, `Live trial ON: 1 contract, ask at or under ${LiveTrial.LIMITS.maxAskCents}c, day-loss cap $${b.settings.safety.dayLoss}. Not armed and not started.`, 'warn');
+      addLog(b, `Live trial ON: up to ${LiveTrial.LIMITS.maxContracts} contracts and $${LiveTrial.LIMITS.maxTradeDollars} per trade, ask at or under ${LiveTrial.LIMITS.maxAskCents}c, day-loss cap $${b.settings.safety.dayLoss}. Not armed and not started.`, 'warn');
       persist();
       return send(res, 200, publicState(b));
     }

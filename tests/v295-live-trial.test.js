@@ -23,9 +23,9 @@ test('buy ceiling is 69c and an unknown ask is refused', () => {
   assert.equal(T.buyAllowed(NaN).ok, false);
   assert.equal(T.buyAllowed(0).ok, false);
 });
-test('day-loss cap must be on and at most $5', () => {
-  assert.equal(T.dayLossOk({ dayLossEnabled: true, dayLoss: 5 }), true);
-  assert.equal(T.dayLossOk({ dayLossEnabled: true, dayLoss: 25 }), false);
+test('day-loss cap must be on and at most $50', () => {
+  assert.equal(T.dayLossOk({ dayLossEnabled: true, dayLoss: 50 }), true);
+  assert.equal(T.dayLossOk({ dayLossEnabled: true, dayLoss: 75 }), false);
   assert.equal(T.dayLossOk({ dayLossEnabled: false, dayLoss: 5 }), false);
   assert.equal(T.dayLossOk(null), false);
 });
@@ -69,7 +69,8 @@ test('server wiring: trial caps, no guessed positions, no transfers', () => {
   assert.match(src, /if \(!LiveTrial\.active\(b\) && \(!b\.open \|\| b\.open\.ticker/);  // no adopted position at a guessed price
   assert.match(src, /if \(trial && action === 'buy' && s\.asset==='BTC'\) \{[\s\S]{0,200}trialCashCheck[\s\S]{0,160}\} else if \(action === 'buy' && s\.asset==='BTC'\) \{/);
   assert.match(src, /verifyOrderFills\(b, r, tside, filled, px\)/);
-  assert.match(src, /count = LiveTrial\.LIMITS\.contracts/);
+  assert.match(src, /count = LiveTrial\.capCount\(count, Number\(side === 'UP' \? q\.upAsk : q\.downAsk\), feeFor\)/);
+  assert.match(src, /if \(LiveTrial\.active\(b\)\) count = LiveTrial\.capCount\(count, px, feeFor\)/);
   assert.match(src, /b\.liveTrial = \{ on: true/);
 });
 test('trial flag is never saved', () => {
@@ -95,4 +96,17 @@ test('v298: DOWN buys use the ask book at 1 minus the capped NO limit, with the 
   assert.match(blk, /Math\.min\(Number\(side === 'UP' \? q\.upAsk : q\.downAsk\) \+ 1, LiveTrial\.LIMITS\.maxAskCents\)/);
   assert.match(blk, /\(side === 'UP' \? lim : 100 - lim\) \/ 100/);
   assert.equal(T.buyAllowed(70).ok, false); assert.equal(T.buyAllowed(69).ok, true);
+});
+
+test('v299: trade size follows the dollars-per-trade count, capped at 15 contracts and $10 all-in', () => {
+  const fee = (c, p) => Math.ceil(0.07 * c * p * (1 - p) * 100) / 100;
+  assert.equal(T.LIMITS.maxContracts, 15); assert.equal(T.LIMITS.maxTradeDollars, 10); assert.equal(T.LIMITS.dayLossDollars, 50);
+  assert.equal(T.capCount(15, 60, fee), 15);           // 9.00 + 0.26 fits
+  assert.equal(T.capCount(13, 69, fee), 13);           // 8.97 + 0.28 fits
+  assert.equal(T.capCount(40, 50, fee), 15);           // contract cap
+  assert.equal(T.capCount(15, 69, fee), 14);           // 15 x 69c costs $10.58, 14 costs $9.96
+  assert.equal(T.capCount(1, 50, fee), 1);
+  assert.equal(T.capCount(0, 50, fee), 0);
+  assert.equal(T.capCount(5, NaN, fee), 0);
+  assert.equal(T.capCount(5, 50, null), 0);
 });
