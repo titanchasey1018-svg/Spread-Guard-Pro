@@ -18,6 +18,7 @@ const Cm150 = require('./cm150');
 const PriceSnap = require('./price-snapshot');
 const PostExit = require('./post-exit');
 const Cm150Exit = require('./cm150-exit');
+const LiveTrial = require('./live-trial');
 const TradeLog = require('./trade-log');
 const TradeReplay = require('./trade-replay');
 const EntryTally = require('./entry-tally');
@@ -809,7 +810,7 @@ async function refreshPosition(b, force = false) {
     if(!Number.isFinite(n))throw new Error('Invalid position quantity; no position inferred.');
     b.position=n;
     b.lastPosFetch=now;
-    if (n !== 0 && !b.open && b.running && b.settings.mode === 'live') {
+    if (n !== 0 && !b.open && b.running && b.settings.mode === 'live' && !LiveTrial.active(b)) {
       const side = n > 0 ? 'yes' : 'no';
       const cnt = Math.abs(n);
       const expCents = Number(mp?.market_exposure ?? mp?.total_traded ?? 0);
@@ -849,6 +850,48 @@ function entrySignalChanged(message) {
 function checkBuySafety(b,side,count,automatic) {
   try { assertSafeBuy(b,side,count,automatic); }
   catch(e) { if(automatic)throw entrySignalChanged(e.message);throw e; }
+}
+
+// ---------- v295 capped Live trial helpers ----------
+function trialHalt(b, reason) {
+  if (!b.liveTrial || b.liveTrial.halt) return;
+  b.liveTrial.halt = reason;
+  addLog(b, `LIVE TRIAL HALTED: ${reason} New buys stopped. Exits stay monitored until flat, then the bot stops and disarms.`, 'bad');
+  persist();
+}
+async function trialCashCheck(b, need) {
+  const idx = b.market?.exchangeIndex;
+  if (!Number.isInteger(idx)) throw new Error('Market balance location is unknown. No buy sent.');
+  const bal = await kRetry(() => kalshi(envOf(b), 'GET', '/portfolio/balance', { creds: b.creds }));
+  const have = LiveTrial.shardCash(bal, idx);
+  if (have == null) throw new Error('Cash for this market could not be verified. No buy sent.');
+  if (have < need) throw new Error(`Not enough cash in this market's balance ($${have.toFixed(2)} of $${need.toFixed(2)}). No transfer is made in the trial. No buy sent.`);
+}
+async function verifyOrderFills(b, r, tside, filled, px) {
+  if (!r?.order_id) return { ok: false, reason: 'The order response has no order id.' };
+  const end = Date.now() + LiveTrial.LIMITS.fillsWaitMs;
+  let last = { ok: false, reason: 'No fill record found for the order.' };
+  while (Date.now() < end) {
+    try {
+      const page = await kalshi(envOf(b), 'GET', `/portfolio/fills?order_id=${encodeURIComponent(r.order_id)}`, { creds: b.creds });
+      last = LiveTrial.verifyFills({ side: tside, respFilled: filled, respPx: px, fills: page?.fills });
+      if (last.ok) return last;
+    } catch (e) { last = { ok: false, reason: `Fill lookup failed: ${e.message}` }; }
+    await sleep(500);
+  }
+  return last;
+}
+// Runs every tick while the trial is on. Blocks new buys on any mismatch; stops and disarms once flat.
+function trialWatch(b) {
+  const t = b.liveTrial; if (!t || !b.running) return;
+  const o = ownedTrade(b);
+  const why = LiveTrial.mismatch({ owned: !!o, exchange: b.position, recordedCount: o?.count, recordedSide: o ? ownedSide(b) : null, heldSide: heldSide(b) });
+  if (why) { t.mismatchSince = t.mismatchSince || Date.now(); if (Date.now() - t.mismatchSince > LiveTrial.LIMITS.mismatchGraceMs) trialHalt(b, why); }
+  else t.mismatchSince = null;
+  if (t.halt && !b.open && b.position === 0 && !['BUYING', 'SELLING'].includes(b.phase)) {
+    b.running = false; b.armedLive = false; b.phase = 'IDLE';
+    addLog(b, 'Live trial halted and flat. Bot stopped and disarmed.', 'bad'); persist();
+  }
 }
 
 // Place an immediate-or-cancel order. The optional attempt record is set BEFORE
@@ -1012,6 +1055,17 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
   }
 
   if (!tradeCreds(b)) throw new Error(`Add a ${envOf(b)} Kalshi API key in Settings`);
+  const trial = LiveTrial.active(b);
+  if (trial) useMaker = false; // the trial sends immediate-or-cancel orders only; the removed amend and cancel endpoints are never used
+  if (trial && action === 'buy') {
+    if (b.liveTrial.halt) throw new Error(`Live trial halted: ${b.liveTrial.halt} No buy sent.`);
+    if (!isCrowdMomentum150Profile(b)) throw new Error('Live trial runs only the Crowd Momentum +$1.50 profile. No buy sent.');
+    if (!LiveTrial.dayLossOk(s.safety)) throw new Error('Live trial needs the day-loss cap on at $5 or less. No buy sent.');
+    if (side !== 'UP') throw entrySignalChanged('Live trial buys UP only until the DOWN order path is measured on Demo. No buy sent.');
+    count = LiveTrial.LIMITS.contracts;
+    const ba = LiveTrial.buyAllowed(Number(side === 'UP' ? q.upAsk : q.downAsk));
+    if (!ba.ok) throw entrySignalChanged(ba.reason);
+  }
   const _rawBase = Number(orderYesPrice());
   const _baseYes = Math.max(1, Math.min(99, Math.round(_rawBase < 1.0001 ? _rawBase * 100 : _rawBase)));
   const _adjYes = (!useMaker)
@@ -1031,7 +1085,14 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
     ...(useMaker ? { post_only: true } : { self_trade_prevention_type: 'taker_at_cross' }),
   };
   if (action === 'sell') body.reduce_only = true;
-  if (action === 'buy' && s.asset==='BTC') {
+  if (trial && action === 'buy') { // one cent of room above the quoted ask, never above the ceiling
+    const lim = Math.min(Number(side === 'UP' ? q.upAsk : q.downAsk) + 1, LiveTrial.LIMITS.maxAskCents);
+    body.price = ((side === 'UP' ? lim : 100 - lim) / 100).toFixed(2);
+  }
+  if (trial && action === 'buy' && s.asset==='BTC') {
+    const p = Number(side === 'UP' ? q.upAsk : q.downAsk) / 100;
+    await trialCashCheck(b, count * p + feeFor(count, p) + 0.15);
+  } else if (action === 'buy' && s.asset==='BTC') {
     const p = (side === 'UP' ? _adjYes : 100 - _adjYes) / 100;
     await fundShard(b, b.creds, count * p + feeFor(count, p) + 0.15,
       b.phase!=='MANUAL'&&b.smoothRules?.mode!=='pure'&&chopBuyOptions(b)[side.toLowerCase()]?checkChopBuy:null);
@@ -1160,6 +1221,11 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
   const px = sidePx(parseFloat(r.average_fill_price), tside, expect);
   const avgFee = parseFloat(r.average_fee_paid);
   r._fill = { side: tside, filled, px: Math.round(px * 10000) / 10000, fee: filled > 0 ? (Number.isFinite(avgFee) ? avgFee * filled : feeFor(filled, px)) : 0 };
+  if (trial && filled > 0) {
+    const v = await verifyOrderFills(b, r, tside, filled, px);
+    if (v.ok) { r._fill.px = v.px; r._fill.fee = v.fee; addLog(b, `Live trial ${action} verified from exchange fills: ${v.count} @ ${Math.round(v.px * 100)}c, fee $${v.fee.toFixed(4)}`, 'info'); }
+    else trialHalt(b, `${action} could not be verified (${v.reason})`);
+  }
   return r;
 }
 
@@ -1894,6 +1960,7 @@ async function buyWithRetry(b, side) {
       const _effCents = Math.max(1, px + (s.mode === 'paper' ? 0 : Number(s.slippage) || 0));
       let count = Math.floor((Math.max(1, Number(s.dollars) - 0.45) * 100) / _effCents);
       while (count > 1 && (count * (_effCents / 100) + feeFor(count, _effCents / 100)) > (Number(s.dollars) - 0.25)) count--;
+      if (LiveTrial.active(b)) count = LiveTrial.LIMITS.contracts;
       if (count < 1) { addLog(b, `Dollar amount too small to buy 1 contract at ${px}¢`, 'bad'); return false; }
       if(observationError)throw entrySignalChanged('Entry observations unavailable. No retry buy sent.');
       if(b.phase!=='MANUAL'&&!(b._smoothInstantLock&&b._smoothInstantLock.side===side&&(Date.now()-b._smoothInstantLock.ts)<=3000)){
@@ -2139,7 +2206,7 @@ function isPureWorkProfile(b) {
   return nm.startsWith('work 2') && !nm.includes('hybrid') && !nm.includes('full stack');
 }
 function isCrowdMomentum150Profile(b) {
-  return b?.settings?.mode === 'paper' && activeProfileName(b).startsWith('crowd momentum +$1.50');
+  return (b?.settings?.mode === 'paper' || LiveTrial.active(b)) && activeProfileName(b).startsWith('crowd momentum +$1.50');
 }
 // activeProfileName() is not cheap; refresh the answer at most once a second.
 function cm150ProfileCached(b) {
@@ -2433,7 +2500,7 @@ function updateExitDecision(b,m,side,now){
     return d;
   }
   // v289 Paper test: spot-reversal exit, on in Paper unless cm150SpotReversalEnabled is false. Live is untouched.
-  const _srOn = isCrowdMomentum150Profile(b) && !!b.open && b.settings?.mode === 'paper' && b.settings?.cm150SpotReversalEnabled !== false;
+  const _srOn = isCrowdMomentum150Profile(b) && !!b.open && (b.settings?.mode === 'paper' || LiveTrial.active(b)) && b.settings?.cm150SpotReversalEnabled !== false;
   let _srGap = null;
   if (_srOn) { try { const _sm = marketFeed(b).snapshot(b.market?.strike, b.quote?.ts); if (_sm && _sm.ready === true && Number.isFinite(_sm.nowDiff)) _srGap = _sm.nowDiff; } catch {} }
   if (isCrowdMomentum150Profile(b) && b.open) {
@@ -2754,7 +2821,8 @@ async function step(b) {
   refreshNowDirection(b,metrics,needsEntryIndex(b)?indexFeed.snapshot(b):null,Date.now());
   updateRiskLimits(b,Date.now());
   updateSafetyEntries(b,metrics,Date.now());
-  if ((!b.open || b.open.ticker !== b.market?.ticker) && !ownedTrade(b) && b.running && b.position !== 0 && b.market?.ticker) {
+  if (LiveTrial.active(b)) trialWatch(b);
+  if (!LiveTrial.active(b) && (!b.open || b.open.ticker !== b.market?.ticker) && !ownedTrade(b) && b.running && b.position !== 0 && b.market?.ticker) {
     const _adSide = b.position > 0 ? 'yes' : 'no';
     const _adCnt = Math.abs(b.position);
     const _adPx = Number(b.positionAvg) > 0 ? Number(b.positionAvg) : ((_adSide === 'yes' ? Number(b.quote?.upAsk) : Number(b.quote?.downAsk)) / 100 || 0.50);
@@ -2799,7 +2867,7 @@ async function step(b) {
       if (last5) { b.entrySignals = {}; addLog(b, 'Last 5 seconds of session'); b.phase = 'WAIT_NEXT'; addLog(b, 'Waiting for next session'); break; }
       if (activeProfileName(b).startsWith('crowd momentum +$1.50')) {
         if (!isCrowdMomentum150Profile(b)) { b.entrySignals = {}; break; } // Paper-only: no Live/Demo entries
-        if (!b.open && b.position === 0 && b.safetyStatus?.allowed) {
+        if (!b.open && b.position === 0 && b.safetyStatus?.allowed && !(LiveTrial.active(b) && b.liveTrial.halt)) {
           const _cmSig = evaluateCrowdMomentum150Entry(b, metrics, q);
           if (_cmSig) {
             addLog(b, _cmSig.reason, 'accent');
@@ -3065,6 +3133,7 @@ function publicState(b) {
     kalshiIndex: indexFeed.snapshot(b),
     guard: b.guardDecision,
     armedLive: b.armedLive,
+    liveTrial: b.liveTrial ? { on: b.liveTrial.on === true, halt: b.liveTrial.halt || null } : null,
     enteredTicker: b.enteredTicker,
     entryEligibility: Entry.status(b),
     entryWindow: EntryWindow.evaluate(b.settings,b.market,Date.now()),
@@ -3357,6 +3426,21 @@ const server = http.createServer(async (req, res) => {
       persist();
       return send(res, 200, { ok: true, contrarianScalpEnabled: b.settings.contrarianScalpEnabled });
     }
+    if (url.pathname === '/api/live-trial' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (body.enabled === false) { b.liveTrial = null; addLog(b, 'Live trial switched off.', 'warn'); persist(); return send(res, 200, publicState(b)); }
+      if (body.confirm !== LiveTrial.CONFIRM) return send(res, 400, { error: `Type the confirmation ${LiveTrial.CONFIRM}.` });
+      const blockers = LiveTrial.enableBlockers(b, activeProfileName(b).startsWith('crowd momentum +$1.50'));
+      if (!tradeCreds(b)) blockers.push('Add a verified Live Kalshi API key first.');
+      if (blockers.length) return send(res, 400, { error: blockers.join(' ') });
+      const cur = b.settings.safety || {};
+      b.settings.safety = { ...cur, dayLossEnabled: true, dayLoss: cur.dayLossEnabled === true && Number(cur.dayLoss) > 0 ? Math.min(Number(cur.dayLoss), LiveTrial.LIMITS.dayLossDollars) : LiveTrial.LIMITS.dayLossDollars };
+      b.liveTrial = { on: true, halt: null, mismatchSince: null, since: Date.now() };
+      addLog(b, `Live trial ON: 1 contract, ask at or under ${LiveTrial.LIMITS.maxAskCents}c, day-loss cap $${b.settings.safety.dayLoss}. Not armed and not started.`, 'warn');
+      persist();
+      return send(res, 200, publicState(b));
+    }
+
     if (url.pathname === '/api/crowd-filter' && req.method === 'POST') {
       b.settings.crowdFilterEnabled = b.settings.crowdFilterEnabled === false ? true : false;
       persist();
