@@ -1183,7 +1183,15 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
       r = await kalshi(envOf(b), 'POST', '/portfolio/events/orders', { creds: b.creds, body });
       addLog(b, `Kalshi order response in ${Date.now() - _tSend}ms (fill=${Number(r?.fill_count || 0)}/${count})`, 'info');
       ledger(() => TradeLedger.orderRow(b, { action, side, count, askCents: side === 'UP' ? q.upAsk : q.downAsk, bidCents: side === 'UP' ? q.upBid : q.downBid,
-        limit: Number(body.price) * 100, clientOrderId: body.client_order_id, orderId: r?.order_id, filled: r?.fill_count, avgPriceYes: r?.average_fill_price, ms: Date.now() - _tSend }));
+        limit: Number(body.price) * 100, clientOrderId: body.client_order_id, orderId: r?.order_id, filled: r?.fill_count, avgPriceYes: r?.average_fill_price, ms: Date.now() - _tSend, quoteAgeMs: Number.isFinite(q.ts) ? _tSend - q.ts : null }));
+      if (trial && action === 'buy' && !(Number(r?.fill_count || 0) > 0)) void (async () => { // v305: read-only look at the real book right after a miss
+        const t0 = Date.now(), tk = b.market.ticker;
+        try {
+          const ob = await kalshi(envOf(b), 'GET', `/markets/${encodeURIComponent(tk)}/orderbook?depth=10`, { creds: readCreds(b) });
+          ledger(() => TradeLedger.bookRow(b, { ticker: tk, orderId: r?.order_id, side, limitCents: side === 'UP' ? Number(body.price) * 100 : 100 - Number(body.price) * 100,
+            quotedAskCents: side === 'UP' ? q.upAsk : q.downAsk, delayMs: Date.now() - t0 + (t0 - _tSend), book: ob?.orderbook_fp }));
+        } catch (e) { ledger(() => TradeLedger.bookRow(b, { ticker: tk, orderId: r?.order_id, side, error: e.message })); }
+      })();
     } catch (postErr) {
       if (useMaker && String(postErr?.message || "").includes("400")) {
         const iocBody = { ...body, time_in_force: "immediate_or_cancel", self_trade_prevention_type: "taker_at_cross" };

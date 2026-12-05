@@ -41,3 +41,13 @@ test('event rows carry the new kinds',()=>{
     const e=L.eventRow(b,k,'m');assert.equal(e.type,'event');assert.equal(e.kind,k);
   }
 });
+test('book rows read the ask side from the bid-only book',()=>{
+  const b={settings:{mode:'live'},liveTrial:{on:true},market:{ticker:'T'}};
+  const book={yes_dollars:[['0.31','20'],['0.30','5']],no_dollars:[['0.40','7'],['0.42','9'],['0.39','1']]};
+  const dn=L.bookRow(b,{ticker:'T',orderId:'o',side:'DOWN',limitCents:69,quotedAskCents:68,delayMs:120,book});
+  assert.equal(dn.levels[0].askCents,69);assert.equal(dn.levels[0].size,20);assert.equal(dn.levels[1].askCents,70);
+  const up=L.bookRow(b,{ticker:'T',orderId:'o',side:'UP',limitCents:57,quotedAskCents:56,delayMs:90,book});
+  assert.equal(up.levels[0].askCents,58);assert.equal(up.levels[0].size,9);assert.equal(up.levels.length,3);
+  assert.equal(L.bookRow(b,{side:'UP',error:'x'}).levels,null);
+  assert.equal(L.orderRow(b,{action:'buy',quoteAgeMs:850}).quoteAgeMs,850);
+});
