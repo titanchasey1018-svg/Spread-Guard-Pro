@@ -62,9 +62,9 @@ test('mismatch detection', () => {
 
 const fs = require('node:fs'), path = require('node:path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-test('server wiring: trial caps, no guessed positions, no transfers, UP only', () => {
+test('server wiring: trial caps, no guessed positions, no transfers', () => {
   assert.match(src, /trial && action === 'buy'[\s\S]{0,400}LiveTrial\.dayLossOk\(s\.safety\)/);
-  assert.match(src, /if \(side !== 'UP'\) throw entrySignalChanged\('Live trial buys UP only/);
+  assert.doesNotMatch(src, /Live trial buys UP only/); // v298: DOWN measured on Demo (NO buy and sell fills reconciled)
   assert.match(src, /mode === 'live' && !LiveTrial\.active\(b\)\) \{/);               // no guessed position sync
   assert.match(src, /if \(!LiveTrial\.active\(b\) && \(!b\.open \|\| b\.open\.ticker/);  // no adopted position at a guessed price
   assert.match(src, /if \(trial && action === 'buy' && s\.asset==='BTC'\) \{[\s\S]{0,200}trialCashCheck[\s\S]{0,160}\} else if \(action === 'buy' && s\.asset==='BTC'\) \{/);
@@ -87,4 +87,12 @@ test('v297: the NO price is exactly 1 minus the YES price, with no guess from th
   const body = src.slice(src.indexOf('function sidePx'), src.indexOf('function recordResult'));
   assert.doesNotMatch(body, /Math\.abs/);
   assert.match(body, /LiveTrial\.ownPrice\(avgYes, side\)/);
+});
+
+test('v298: DOWN buys use the ask book at 1 minus the capped NO limit, with the same ceiling as UP', () => {
+  const i = src.indexOf("if (trial && action === 'buy') { // one cent of room");
+  const blk = src.slice(i, i + 400);
+  assert.match(blk, /Math\.min\(Number\(side === 'UP' \? q\.upAsk : q\.downAsk\) \+ 1, LiveTrial\.LIMITS\.maxAskCents\)/);
+  assert.match(blk, /\(side === 'UP' \? lim : 100 - lim\) \/ 100/);
+  assert.equal(T.buyAllowed(70).ok, false); assert.equal(T.buyAllowed(69).ok, true);
 });
