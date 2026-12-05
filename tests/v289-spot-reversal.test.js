@@ -22,9 +22,9 @@ test('inside the cushion, on the right side, or with a missing spot never sells 
   assert.equal(o.cm150SpotMs, 0); assert.equal(run(o, 'UP', -20, 5000), null);
 });
 test('off means off', () => { const o = mk(); let r = null; for (let t = 0; t <= 6000; t += 1000) r = run(o, 'UP', -50, 1000 + t, false); assert.equal(r, null); });
-test('the server enables it only for Crowd Momentum in Paper, and the log names the exit', () => {
+test('the server enables it only for Crowd Momentum in Paper or the capped Live trial, and the log names the exit', () => {
   const s = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-  assert.match(s, /_srOn = isCrowdMomentum150Profile\(b\) && !!b\.open && b\.settings\?\.mode === 'paper' && b\.settings\?\.cm150SpotReversalEnabled !== false/);
+  assert.match(s, /_srOn = isCrowdMomentum150Profile\(b\) && !!b\.open && \(b\.settings\?\.mode === 'paper' \|\| LiveTrial\.active\(b\)\) && b\.settings\?\.cm150SpotReversalEnabled !== false/);
   assert.equal(TL.exitKind({ exitReason: 'Crowd Momentum Spot-Reversal (UP): x' }), 'spot-reversal');
 });
 const mkT = (p, pnl) => ({ id: Math.random(), pnl, entry: 0.6, side: 'yes', tally: 'unknown', exit: 'x', path: p });
