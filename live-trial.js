@@ -84,4 +84,45 @@ function mismatch({ owned, exchange, recordedCount, recordedSide, heldSide }) {
   return null;
 }
 
-module.exports = { LIMITS, CONFIRM, active, enableBlockers, buyAllowed, dayLossOk, shardCash, capCount, ownPrice, verifyFills, mismatch };
+// ---------- v312 options (in memory with the trial; never persisted) ----------
+const DIP = Object.freeze({ minBid: 90, drop: 4, confirmMs: 1500, minBidRange: [80, 98], dropRange: [2, 15], bookMaxAgeMs: 2000, bookEveryMs: 400 });
+const realBookOn = b => active(b) && b.liveTrial.realBook === true;
+const dipOn = b => realBookOn(b) && b.liveTrial.dipExit === true;
+// Validate an options request. Returns { error } or { options }.
+function parseOptions(body, cur = {}) {
+  const o = { realBook: cur.realBook === true, dipExit: cur.dipExit === true, dipMinBid: Number(cur.dipMinBid) || DIP.minBid, dipDrop: Number(cur.dipDrop) || DIP.drop };
+  if (body.realBook !== undefined) o.realBook = body.realBook === true;
+  if (body.dipExit !== undefined) o.dipExit = body.dipExit === true;
+  if (body.dipMinBid !== undefined) o.dipMinBid = Number(body.dipMinBid);
+  if (body.dipDrop !== undefined) o.dipDrop = Number(body.dipDrop);
+  if (!Number.isInteger(o.dipMinBid) || o.dipMinBid < DIP.minBidRange[0] || o.dipMinBid > DIP.minBidRange[1]) return { error: `The dip exit start level must be a whole number from ${DIP.minBidRange[0]} to ${DIP.minBidRange[1]} cents.` };
+  if (!Number.isInteger(o.dipDrop) || o.dipDrop < DIP.dropRange[0] || o.dipDrop > DIP.dropRange[1]) return { error: `The dip size must be a whole number from ${DIP.dropRange[0]} to ${DIP.dropRange[1]} cents.` };
+  if (o.dipExit && !o.realBook) return { error: 'The dip exit needs real-book exits turned on.' };
+  return { options: o };
+}
+// Own-contract quote from the real order book. Bids are rounded down and asks up, so neither is ever flattering.
+// Returns null unless both sides are present and the quote is not crossed.
+function realBookQuote(book) {
+  const { topOfBook } = require('./book-recorder');
+  const up = topOfBook(book, 'UP'), dn = topOfBook(book, 'DOWN');
+  if (![up.bid, up.ask, dn.bid, dn.ask].every(Number.isFinite)) return null;
+  const q = { upBid: Math.floor(up.bid + 1e-9), upAsk: Math.ceil(up.ask - 1e-9), downBid: Math.floor(dn.bid + 1e-9), downAsk: Math.ceil(dn.ask - 1e-9) };
+  if (q.upBid >= q.upAsk || q.downBid >= q.downAsk || q.upBid < 1 || q.downBid < 1) return null;
+  return q;
+}
+// High-price dip exit. state lives on the open trade. Sells when the real bid, having reached minBid, has stayed
+// at least `drop` cents under its peak for confirmMs. Pure; the caller supplies the clock.
+function dipExit(state, bidCents, nowMs, cfg = {}) {
+  const minBid = cfg.minBid ?? DIP.minBid, drop = cfg.drop ?? DIP.drop, confirmMs = cfg.confirmMs ?? DIP.confirmMs;
+  if (!state || !Number.isFinite(bidCents) || bidCents <= 0) return { sell: false };
+  state.peak = Number.isFinite(state.peak) ? Math.max(state.peak, bidCents) : bidCents;
+  if (state.peak < minBid) { state.since = null; return { sell: false }; }
+  if (bidCents <= state.peak - drop) {
+    state.since = state.since || nowMs;
+    if (nowMs - state.since >= confirmMs) return { sell: true, peak: state.peak, bid: bidCents, seconds: (nowMs - state.since) / 1000 };
+    return { sell: false };
+  }
+  state.since = null; return { sell: false };
+}
+
+module.exports = { DIP, realBookOn, dipOn, parseOptions, realBookQuote, dipExit, LIMITS, CONFIRM, active, enableBlockers, buyAllowed, dayLossOk, shardCash, capCount, ownPrice, verifyFills, mismatch };
