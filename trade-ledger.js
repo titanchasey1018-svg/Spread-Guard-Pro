@@ -60,7 +60,7 @@ function bidLevels(book, side) {
 // Read right after a missed buy: what the real book looked like against the price we sent.
 function bookRow(b, d) {
   return row('book', b, { when: d.when || 'after-miss', ticker: d.ticker || null, orderId: d.orderId || null, clientOrderId: d.clientOrderId || null, action: d.action === 'sell' ? 'sell' : 'buy', side: d.side, quoteAgeMs: num(d.quoteAgeMs),
-    limitCents: num(d.limitCents), quotedAskCents: num(d.quotedAskCents), quotedBidCents: num(d.quotedBidCents), delayMs: num(d.delayMs),
+    limitCents: num(d.limitCents), fillCents: num(d.fillCents), quotedAskCents: num(d.quotedAskCents), quotedBidCents: num(d.quotedBidCents), delayMs: num(d.delayMs),
     levels: d.action === 'sell' ? bidLevels(d.book, d.side) : askLevels(d.book, d.side), error: d.error || null });
 }
 function transferRow(b, d) {
