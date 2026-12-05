@@ -76,3 +76,15 @@ test('trial flag is never saved', () => {
   const saved = src.slice(src.indexOf('function savedBot'), src.indexOf('function savedBot') + 1500);
   assert.equal(/liveTrial/.test(saved), false);
 });
+
+test('v297: the NO price is exactly 1 minus the YES price, with no guess from the quote', () => {
+  assert.equal(T.ownPrice(0.44, 'no'), 0.56);
+  assert.equal(Math.round(T.ownPrice(0.48, 'no') * 1e4) / 1e4, 0.52);
+  assert.equal(T.ownPrice(0.78, 'yes'), 0.78);
+  assert.equal(T.ownPrice(NaN, 'no'), null);
+  assert.equal(T.ownPrice(0, 'yes'), null);
+  assert.equal(T.ownPrice(1, 'no'), null);
+  const body = src.slice(src.indexOf('function sidePx'), src.indexOf('function recordResult'));
+  assert.doesNotMatch(body, /Math\.abs/);
+  assert.match(body, /LiveTrial\.ownPrice\(avgYes, side\)/);
+});

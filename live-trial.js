@@ -41,6 +41,14 @@ function shardCash(bal, idx) {
   return Number.isFinite(Number(bal.balance_dollars)) ? Number(bal.balance_dollars) : null;
 }
 
+// The order response quotes average_fill_price in YES terms for both sides (measured on Demo, YES and NO orders).
+// The price of the contract we hold is the YES price for YES and 1 minus the YES price for NO. No guessing.
+function ownPrice(avgYes, side) {
+  const y = Number(avgYes);
+  if (!Number.isFinite(y) || y <= 0 || y >= 1) return null;
+  return side === 'no' ? 1 - y : y;
+}
+
 // Compare the order response with the exchange fill records for that order.
 // side is 'yes' or 'no'; fills carry YES prices. Anything unclear is not ok.
 function verifyFills({ side, respFilled, respPx, fills }) {
@@ -66,4 +74,4 @@ function mismatch({ owned, exchange, recordedCount, recordedSide, heldSide }) {
   return null;
 }
 
-module.exports = { LIMITS, CONFIRM, active, enableBlockers, buyAllowed, dayLossOk, shardCash, verifyFills, mismatch };
+module.exports = { LIMITS, CONFIRM, active, enableBlockers, buyAllowed, dayLossOk, shardCash, ownPrice, verifyFills, mismatch };

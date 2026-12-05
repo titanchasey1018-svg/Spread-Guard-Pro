@@ -273,9 +273,9 @@ const feeFor = (count, p) => Math.ceil(0.07 * count * p * (1 - p) * 100) / 100;
 const c2 = (x) => Math.round(x * 100) / 100;
 // Kalshi V2 fills are quoted in YES terms; pick the reading that matches the side we traded.
 function sidePx(avgYes, side, expect) {
-  if (!Number.isFinite(avgYes)) return expect;
-  const a = side === 'yes' ? avgYes : 1 - avgYes, b2 = side === 'yes' ? 1 - avgYes : avgYes;
-  return expect != null && Math.abs(b2 - expect) < Math.abs(a - expect) ? b2 : a;
+  // v297: the response price is in YES terms, so NO is 1 minus it. No reading is guessed from the quote.
+  const px = LiveTrial.ownPrice(avgYes, side);
+  return px == null ? expect : px;
 }
 function recordResult(b, row) {
   b.history = b.history || [];
