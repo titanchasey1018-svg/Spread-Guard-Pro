@@ -45,6 +45,7 @@ const sellContractVolume=new ContractVolumeFeed((env,apiPath)=>kalshi(env,'GET',
 const {ContractCounter}=require('./contract-counter');
 const EntryFlow=require('./entry-flow');
 const PathRec=require('./path-recorder');
+const BookRec=require('./book-recorder');
 const contractCounter=new ContractCounter((env,apiPath)=>kalshi(env,'GET',apiPath));
 const Profiles = require('./settings-profiles');
 const {SharedProfileLibrary}=require('./shared-profiles');
@@ -688,6 +689,11 @@ function newBot(id,asset='BTC',root=null) {
   if (saved.wasRunning) addLog(b, 'Restarted safely stopped. Review your position before starting.', 'warn');
   if (process.env.NODE_ENV !== 'test') ensureLoop(b);
   if (process.env.NODE_ENV!=='test'&&!global._sgWsWakeHooked) { global._sgWsWakeHooked = true; setInterval(() => { if (typeof bots !== 'undefined') for (const x of Object.values(bots || {})) { if (x && x.running && !x.busy && (x.phase === 'MONITOR_ENTRY' || x.phase === 'MONITOR_EXIT')) wakeLoop(x); } }, 60); }
+  if (process.env.NODE_ENV!=='test'&&!global._sgBookRecHooked) { global._sgBookRecHooked = true; // v311
+    const appendBookPath = TradeLedger.createLedger({ target: BookRec.FILE, testName: 'book-paths.test.jsonl' });
+    BookRec.start({ bots: () => (typeof bots !== 'undefined' ? bots : {}), active: x => LiveTrial.active(x), version: TradeLedger.readVersion(),
+      readBook: async (x, tk) => (await kalshi(envOf(x), 'GET', `/markets/${encodeURIComponent(tk)}/orderbook?depth=10`, { creds: readCreds(x) }))?.orderbook_fp,
+      write: row => appendBookPath(row) }); }
   return b;
 }
 function getBot(id) { return Object.hasOwn(bots,id) ? bots[id] : newBot(id); }
