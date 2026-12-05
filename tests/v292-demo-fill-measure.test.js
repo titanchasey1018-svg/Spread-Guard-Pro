@@ -10,10 +10,14 @@ test('model fee follows 0.07 x C x P x (1-P) rounded up to 6 places', () => {
   assert.equal(M.modelFee(100, 0.5), 1.75);
   assert.equal(M.modelFee(1, 0.55), 0.017325);
 });
-test('market pick needs a tight, mid-range quote and otherwise skips', () => {
-  assert.equal(M.pickMarket([{ ticker: 'A', yes_bid_dollars: '0.10', yes_ask_dollars: '0.12' }, { ticker: 'B', yes_bid_dollars: '0.40', yes_ask_dollars: '0.50' }]), null);
-  assert.equal(M.pickMarket([{ ticker: 'A', yes_bid_dollars: '0.49', yes_ask_dollars: '0.51' }, { ticker: 'B', yes_bid_dollars: '0.50', yes_ask_dollars: '0.51' }]).t, 'B');
-  assert.equal(M.pickMarket([]), null);
+test('market pick needs a tight, mid-range quote with time left and otherwise skips', () => {
+  const now = Date.parse('2026-12-05T00:00:00Z'), later = '2026-12-05T00:10:00Z', soon = '2026-12-05T00:02:00Z';
+  assert.equal(M.pickMarket([{ ticker: 'A', yes_bid_dollars: '0.10', yes_ask_dollars: '0.12', close_time: later }, { ticker: 'B', yes_bid_dollars: '0.40', yes_ask_dollars: '0.50', close_time: later }], now), null);
+  assert.equal(M.pickMarket([{ ticker: 'A', yes_bid_dollars: '0.49', yes_ask_dollars: '0.51', close_time: later }, { ticker: 'B', yes_bid_dollars: '0.50', yes_ask_dollars: '0.51', close_time: later }], now).t, 'B');
+  assert.equal(M.pickMarket([{ ticker: 'C', yes_bid_dollars: '0.50', yes_ask_dollars: '0.51', close_time: soon }], now), null);
+  assert.equal(M.pickMarket([{ ticker: 'D', yes_bid_dollars: '0.50', yes_ask_dollars: '0.51' }], now), null);
+  assert.equal(M.pickMarket([], now), null);
+  assert.equal(M.pickMarket([{ ticker: 'E', yes_bid_dollars: '0.00', yes_ask_dollars: '1.00', close_time: later }], now), null);
 });
 test('reconcile tells apart fee_cost equal to the model fee, the net fee, or neither', () => {
   const fills = [{ count_fp: '1.00', yes_price_dollars: '0.5500', fee_cost: '0.017325' }];

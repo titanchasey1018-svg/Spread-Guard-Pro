@@ -50,9 +50,11 @@ async function call(creds, method, path, body) {
 
 // Pure helpers (tested offline).
 function modelFee(count, priceDollars) { return ceil6(0.07 * count * priceDollars * (1 - priceDollars)); }
-function pickMarket(markets) {
-  const ok = (markets || []).map(m => ({ t: m.ticker, bid: Number(m.yes_bid_dollars), ask: Number(m.yes_ask_dollars) }))
-    .filter(m => m.t && Number.isFinite(m.bid) && Number.isFinite(m.ask) && m.bid >= 0.2 && m.ask <= 0.8 && m.ask > m.bid && m.ask - m.bid <= 0.03);
+const MIN_SECONDS_TO_CLOSE = 240;
+function pickMarket(markets, nowMs = Date.now()) {
+  const ok = (markets || []).map(m => ({ t: m.ticker, bid: Number(m.yes_bid_dollars), ask: Number(m.yes_ask_dollars), closeMs: Date.parse(m.close_time) }))
+    .filter(m => m.t && Number.isFinite(m.bid) && Number.isFinite(m.ask) && m.bid >= 0.2 && m.ask <= 0.8 && m.ask > m.bid && m.ask - m.bid <= 0.03
+      && Number.isFinite(m.closeMs) && m.closeMs - nowMs >= MIN_SECONDS_TO_CLOSE * 1000);
   ok.sort((a, b) => (a.ask - a.bid) - (b.ask - b.bid));
   return ok[0] || null;
 }
@@ -140,9 +142,9 @@ async function main(argv) {
   const creds = loadCreds();
   log(`DEMO FILL MEASUREMENT ${new Date().toISOString()} host=${HOST} cycles=${cycles} orders=${confirm ? 'ENABLED' : 'dry run (add --confirm-demo to place Demo orders)'}`);
   const bal = await readBalance(creds); log(`Demo balance ${bal.dollars}`);
-  const mk = await call(creds, 'GET', '/markets?status=open&limit=200');
+  const mk = await call(creds, 'GET', '/markets?status=open&limit=1000&mve_filter=exclude');
   const pick = pickMarket(mk.markets);
-  if (!pick) { log('No open Demo market with a bid and ask between $0.20 and $0.80 and a spread of 3 cents or less. Skipped; nothing assumed.'); return save(lines); }
+  if (!pick) { log('No open Demo market with a bid and ask between $0.20 and $0.80 and a spread of 3 cents or less and at least 4 minutes left before close. Skipped; nothing assumed.'); return save(lines); }
   log(`Market ${pick.t}: bid ${pick.bid}, ask ${pick.ask}`);
   if (!confirm) { log('Dry run finished. No orders were sent.'); return save(lines); }
   const sock = await openFillSocket(creds, log); log(sock ? 'websocket fill channel connected' : 'websocket fill channel not measured');
@@ -151,6 +153,7 @@ async function main(argv) {
     log(`--- cycle ${i} of ${cycles} ---`);
     const m = (await call(creds, 'GET', '/markets/' + encodeURIComponent(pick.t))).market || {};
     const ask = Number(m.yes_ask_dollars), bid = Number(m.yes_bid_dollars);
+    if (Date.parse(m.close_time) - Date.now() < 120000) { log('Market is about to close. Stopped; nothing assumed.'); break; }
     if (!(ask >= 0.2 && ask <= 0.8 && ask - bid <= 0.03)) { log('Quote moved outside the safe range. Stopped; nothing assumed.'); break; }
     const buy = await runOrder({ creds, ticker: pick.t, side: 'buy', price: ask, reduceOnly: false, sock, log });
     results.push(buy); if (!buy.ok) break;
