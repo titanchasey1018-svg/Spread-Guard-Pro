@@ -1671,7 +1671,7 @@ function evaluateCm150Matrix(b, m, sr) {
       { label: 'Barrier +$1.50 armed (needs +$1.50 peak)', pass: !!o.cm150Armed, val: o.cm150Armed ? `ARMED · floor ${usd(Number(o.cm150Barrier))} (follows peak)` : 'not yet' },
       { label: 'Break-even lock', pass: true, val: b.settings?.cm150BreakEvenEnabled === true ? (o.cm150BeArmed ? `ARMED · near zero ${sec(o.cm150BeMs)} of 2.0s` : 'not yet') : 'OFF (hold test)' },
       { label: 'Stop -$1.25 (3.0s)', pass: true, val: b.settings?.cm150StopEnabled === true ? `at stop ${sec(o.cm150StopMs)} of 3.0s` : 'OFF (hold test)' },
-      { label: 'Spot reversal ($10, 3.0s)', pass: true, val: (b.settings?.mode === 'paper' && b.settings?.cm150SpotReversalEnabled !== false) ? `ON (Paper test) ${sec(o.cm150SpotMs)} of 3.0s` : 'OFF' }
+      { label: 'Spot reversal ($10, 3.0s)', pass: true, val: ((b.settings?.mode === 'paper' || LiveTrial.active(b)) && b.settings?.cm150SpotReversalEnabled !== false) ? `ON (${b.settings?.mode === 'paper' ? 'Paper test' : 'Live trial'}) ${sec(o.cm150SpotMs)} of 3.0s` : 'OFF' }
     ];
   }
   return { profile: 'Crowd Momentum +$1.50', rules: sr, up: Cm150.sideChecks('UP', p), down: Cm150.sideChecks('DOWN', p), exitChecks };
