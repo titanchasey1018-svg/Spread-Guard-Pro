@@ -18,3 +18,20 @@ test('ledger write errors never throw',()=>{
   const w=L.createLedger({env:{NODE_ENV:'test'},io:{mkdtempSync(){throw new Error('x')}}});
   w({a:1});
 });
+test('order, fills, transfer, cash, event and path rows',()=>{
+  const b={settings:{mode:'live'},liveTrial:{on:true},market:{ticker:'T'},open:{tradeId:'a'}};
+  const o=L.orderRow(b,{action:'buy',side:'UP',count:14,askCents:68,bidCents:66,limit:69,clientOrderId:'c',orderId:'o',filled:0,avgPriceYes:null,ms:90});
+  assert.equal(o.type,'order');assert.equal(o.filled,0);assert.equal(o.limit,69);assert.equal(o.tradeId,'a');
+  const f=L.fillsRow(b,'o',[{fill_id:'f1',trade_id:'t1',count_fp:'14',yes_price_dollars:'0.69',fee_cost:'0.2096',secret:'x'}]);
+  assert.equal(f.fills[0].fill_id,'f1');assert.equal(f.fills[0].secret,undefined);
+  const t=L.transferRow(b,{fromShard:0,toShard:2,amount:9.31,before:0.58,need:9.89});
+  assert.equal(t.amount,9.31);assert.equal(t.fromShard,0);
+  const c=L.cashRow(b,{when:'after-close',shardCash:'59.1',totalCash:NaN});
+  assert.equal(c.shardCash,59.1);assert.equal(c.totalCash,null);
+  assert.equal(L.eventRow(b,'halt','x'.repeat(900)).message.length,400);
+  const cl=L.closedRow(b,{ticker:'T',entryPrices:{now:12},entryTally:{a:1},entryFlow:{b:2},entryProfile:{name:'P',config:{k:1}},path:[1,2]});
+  assert.deepEqual(cl.entryPrices,{now:12});assert.equal(cl.entryProfile.name,'P');assert.equal(cl.path,undefined);
+  const p=L.pathRow(b,{tradeId:'a',ticker:'T'},[1,2,3]);
+  assert.equal(p.type,'path');assert.deepEqual(p.path,[1,2,3]);
+  assert.ok(o.version===null||/^[0-9a-f]{7}$/.test(o.version));
+});
