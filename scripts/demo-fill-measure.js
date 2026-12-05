@@ -58,6 +58,20 @@ function pickMarket(markets, nowMs = Date.now()) {
   ok.sort((a, b) => (a.ask - a.bid) - (b.ask - b.bid));
   return ok[0] || null;
 }
+// Demo lists thousands of thinly quoted markets, so read the 15-minute BTC series first, then page through the rest (read-only, at most 15 pages).
+async function findMarket(creds) {
+  const s = await call(creds, 'GET', '/markets?status=open&limit=200&series_ticker=KXBTC15M');
+  let pick = pickMarket(s.markets);
+  if (pick) return pick;
+  let cursor = '';
+  for (let i = 0; i < 15 && !pick; i++) {
+    const r = await call(creds, 'GET', '/markets?status=open&limit=1000&mve_filter=exclude' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+    pick = pickMarket(r.markets);
+    cursor = r.cursor;
+    if (!cursor) break;
+  }
+  return pick;
+}
 // Compare one order's recorded fills with the balance change. side 'buy' pays price, 'sell' receives it (YES book).
 function reconcile({ side, fills, balanceBefore, balanceAfter }) {
   const sum = (k) => r6(fills.reduce((a, f) => a + Number(f[k]), 0));
@@ -142,8 +156,7 @@ async function main(argv) {
   const creds = loadCreds();
   log(`DEMO FILL MEASUREMENT ${new Date().toISOString()} host=${HOST} cycles=${cycles} orders=${confirm ? 'ENABLED' : 'dry run (add --confirm-demo to place Demo orders)'}`);
   const bal = await readBalance(creds); log(`Demo balance ${bal.dollars}`);
-  const mk = await call(creds, 'GET', '/markets?status=open&limit=1000&mve_filter=exclude');
-  const pick = pickMarket(mk.markets);
+  const pick = await findMarket(creds);
   if (!pick) { log('No open Demo market with a bid and ask between $0.20 and $0.80 and a spread of 3 cents or less and at least 4 minutes left before close. Skipped; nothing assumed.'); return save(lines); }
   log(`Market ${pick.t}: bid ${pick.bid}, ask ${pick.ask}`);
   if (!confirm) { log('Dry run finished. No orders were sent.'); return save(lines); }
