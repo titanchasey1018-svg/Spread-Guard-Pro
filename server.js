@@ -24,6 +24,9 @@ const TradeLedger = require('./trade-ledger');
 const appendLedger = TradeLedger.createLedger();
 const appendPath = TradeLedger.createLedger({ target: TradeLedger.PATH_FILE, testName: 'trade-paths.test.jsonl' });
 const ledger = (fn) => { try { appendLedger(fn()); } catch {} };
+// Same event at most once per 60 s, so a signal that stays blocked does not flood the ledger.
+const _ledgerSeen = new Map();
+const ledgerOnce = (key, fn) => { const now = Date.now(); if (now - (_ledgerSeen.get(key) || 0) < 60000) return; _ledgerSeen.set(key, now); if (_ledgerSeen.size > 500) _ledgerSeen.clear(); ledger(fn); };
 const TradeReplay = require('./trade-replay');
 const EntryTally = require('./entry-tally');
 const LowHighSpread = require('./public/low-high-spread');
@@ -929,10 +932,17 @@ function trialWatch(b) {
   const t = b.liveTrial; if (!t || !b.running) return;
   const o = ownedTrade(b);
   const why = LiveTrial.mismatch({ owned: !!o, exchange: b.position, recordedCount: o?.count, recordedSide: o ? ownedSide(b) : null, heldSide: heldSide(b) });
-  if (why) { t.mismatchSince = t.mismatchSince || Date.now(); if (Date.now() - t.mismatchSince > LiveTrial.LIMITS.mismatchGraceMs) trialHalt(b, why); }
-  else t.mismatchSince = null;
+  if (why) {
+    if (!t.mismatchSince) ledger(() => TradeLedger.eventRow(b, 'mismatch-start', `${why} exchange=${b.position} recorded=${o?.count ?? 0}`));
+    t.mismatchSince = t.mismatchSince || Date.now();
+    if (Date.now() - t.mismatchSince > LiveTrial.LIMITS.mismatchGraceMs) trialHalt(b, why);
+  } else {
+    if (t.mismatchSince) ledger(() => TradeLedger.eventRow(b, 'mismatch-cleared', `after ${Math.round((Date.now() - t.mismatchSince) / 1000)}s`));
+    t.mismatchSince = null;
+  }
   if (t.halt && !b.open && b.position === 0 && !['BUYING', 'SELLING'].includes(b.phase)) {
     b.running = false; b.armedLive = false; b.phase = 'IDLE';
+    ledger(() => TradeLedger.eventRow(b, 'halt-stop', `Stopped and disarmed after halt: ${t.halt}`));
     addLog(b, 'Live trial halted and flat. Bot stopped and disarmed.', 'bad'); persist();
   }
 }
@@ -1904,7 +1914,7 @@ async function refreshBook(b,force=false){
 }
 function assertSafeBuy(b,side,count,automatic){
   const r=updateRiskLimits(b,Date.now());
-  if(b.armedLive&&b.safetyStatus?.dayLossBreached){b.armedLive=false;b.running=false;b.phase='IDLE';addLog(b,'Daily loss limit breached — Live trading automatically disarmed.','bad');persist();}
+  if(b.armedLive&&b.safetyStatus?.dayLossBreached){b.armedLive=false;b.running=false;b.phase='IDLE';ledger(()=>TradeLedger.eventRow(b,'day-loss-breach','Daily loss limit breached; Live trading disarmed and bot stopped.'));addLog(b,'Daily loss limit breached — Live trading automatically disarmed.','bad');persist();}
   if(!r.allowed)throw new Error(r.blockers.join(' '));
   const s=b.settings.safety;
   const signalRequired=automatic&&(s.confirmEnabled||s.freshReentryEnabled&&Entry.record(b).lastSellAt!=null);
@@ -2025,6 +2035,7 @@ async function buyWithRetry(b, side) {
         return true;
       }
     } catch (e) {
+      if(e.code==='ENTRY_SIGNAL_CHANGED')ledgerOnce(`skip:${b.market?.ticker}:${side}:${e.message}`,()=>TradeLedger.eventRow(b,'skipped-signal',`${side}: ${e.message}`));
       if(e.code==='ENTRY_SIGNAL_CHANGED'&&!submission.attempted){
         addLog(b, `Entry check changed before submission: ${e.message}`, 'warn');
         return WATCH_ENTRY;

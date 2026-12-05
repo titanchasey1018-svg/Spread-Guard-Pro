@@ -35,3 +35,9 @@ test('order, fills, transfer, cash, event and path rows',()=>{
   assert.equal(p.type,'path');assert.deepEqual(p.path,[1,2,3]);
   assert.ok(o.version===null||/^[0-9a-f]{7}$/.test(o.version));
 });
+test('event rows carry the new kinds',()=>{
+  const b={settings:{mode:'live'},liveTrial:{on:true},market:{ticker:'T'}};
+  for(const k of ['skipped-signal','day-loss-breach','mismatch-start','mismatch-cleared','halt-stop']){
+    const e=L.eventRow(b,k,'m');assert.equal(e.type,'event');assert.equal(e.kind,k);
+  }
+});
