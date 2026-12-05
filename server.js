@@ -1179,13 +1179,13 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
       body.self_trade_prevention_type = 'taker_at_cross';
     }
     let _preBook = null; // v306: read the real book at the same moment the trial buy is sent. Never awaited before the order.
-    if (trial && action === 'buy') {
+    if (trial) { // v307: sells too, so missed exits show the real bids next to the displayed bid
       const _t0 = Date.now(), _tk = b.market.ticker;
       _preBook = kalshi(envOf(b), 'GET', `/markets/${encodeURIComponent(_tk)}/orderbook?depth=10`, { creds: readCreds(b) })
         .then(ob => ({ ob: ob?.orderbook_fp, ms: Date.now() - _t0, t0: _t0 })).catch(e => ({ error: e.message, ms: Date.now() - _t0, t0: _t0 }));
     }
     const _logPreBook = (orderId) => { if (!_preBook) return; const pb = _preBook; _preBook = null;
-      pb.then(x => ledger(() => TradeLedger.bookRow(b, { when: 'at-send', ticker: b.market?.ticker, orderId, clientOrderId: body.client_order_id, side,
+      pb.then(x => ledger(() => TradeLedger.bookRow(b, { when: 'at-send', action, ticker: b.market?.ticker, orderId, clientOrderId: body.client_order_id, side, quotedBidCents: side === 'UP' ? q.upBid : q.downBid,
         limitCents: side === 'UP' ? Number(body.price) * 100 : 100 - Number(body.price) * 100, quotedAskCents: side === 'UP' ? q.upAsk : q.downAsk,
         quoteAgeMs: Number.isFinite(q.ts) ? x.t0 - q.ts : null, delayMs: x.ms, book: x.ob, error: x.error }))).catch(() => {}); };
     try {

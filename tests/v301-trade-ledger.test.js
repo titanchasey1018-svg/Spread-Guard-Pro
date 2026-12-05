@@ -57,3 +57,11 @@ test('book rows record when they were read and link by client order id',()=>{
   assert.equal(r.when,'at-send');assert.equal(r.clientOrderId,'c1');assert.equal(r.quoteAgeMs,700);assert.equal(r.levels[0].askCents,66);
   assert.equal(L.bookRow(b,{side:'UP'}).when,'after-miss');
 });
+test('sell book rows list the real best bids for the side being sold',()=>{
+  const b={settings:{mode:'live'},liveTrial:{on:true},market:{ticker:'T'}};
+  const book={yes_dollars:[['0.40','5'],['0.43','7']],no_dollars:[['0.33','9'],['0.30','2']]};
+  const d=L.bookRow(b,{when:'at-send',action:'sell',side:'DOWN',quotedBidCents:52,book});
+  assert.equal(d.action,'sell');assert.equal(d.quotedBidCents,52);assert.equal(d.levels[0].bidCents,33);assert.equal(d.levels[1].bidCents,30);
+  assert.equal(L.bookRow(b,{when:'at-send',action:'sell',side:'UP',book}).levels[0].bidCents,43);
+  assert.equal(L.bookRow(b,{when:'at-send',action:'buy',side:'DOWN',book}).action,'buy');
+});

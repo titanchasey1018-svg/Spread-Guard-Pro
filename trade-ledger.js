@@ -46,11 +46,22 @@ function askLevels(book, side) {
     .map(([p, q]) => ({ askCents: Math.round((1 - p) * 10000) / 100, size: q }));
   return lv.length ? lv : null;
 }
+// Best bids for the side we tried to sell, from Kalshi's bid-only book. UP sells YES (bids = yes_dollars); DOWN sells NO (bids = no_dollars).
+// Prices in cents of the contract we hold. Top three levels.
+function bidLevels(book, side) {
+  const rows = side === 'UP' ? book?.yes_dollars : book?.no_dollars;
+  if (!Array.isArray(rows)) return null;
+  const lv = rows.map(r => Array.isArray(r) ? [Number(r[0]), Number(r[1])] : null)
+    .filter(r => r && Number.isFinite(r[0]) && Number.isFinite(r[1]) && r[0] > 0 && r[0] < 1)
+    .sort((a, z) => z[0] - a[0]).slice(0, 3)
+    .map(([p, q]) => ({ bidCents: Math.round(p * 10000) / 100, size: q }));
+  return lv.length ? lv : null;
+}
 // Read right after a missed buy: what the real book looked like against the price we sent.
 function bookRow(b, d) {
-  return row('book', b, { when: d.when || 'after-miss', ticker: d.ticker || null, orderId: d.orderId || null, clientOrderId: d.clientOrderId || null, side: d.side, quoteAgeMs: num(d.quoteAgeMs),
-    limitCents: num(d.limitCents), quotedAskCents: num(d.quotedAskCents), delayMs: num(d.delayMs),
-    levels: askLevels(d.book, d.side), error: d.error || null });
+  return row('book', b, { when: d.when || 'after-miss', ticker: d.ticker || null, orderId: d.orderId || null, clientOrderId: d.clientOrderId || null, action: d.action === 'sell' ? 'sell' : 'buy', side: d.side, quoteAgeMs: num(d.quoteAgeMs),
+    limitCents: num(d.limitCents), quotedAskCents: num(d.quotedAskCents), quotedBidCents: num(d.quotedBidCents), delayMs: num(d.delayMs),
+    levels: d.action === 'sell' ? bidLevels(d.book, d.side) : askLevels(d.book, d.side), error: d.error || null });
 }
 function transferRow(b, d) {
   return row('transfer', b, { ticker: b?.market?.ticker || null, fromShard: num(d.fromShard), toShard: num(d.toShard),
@@ -92,4 +103,4 @@ function createLedger({ env = process.env, execArgv = process.execArgv, io = fs,
     } catch {} // a ledger write problem must never interrupt trading
   };
 }
-module.exports = { askLevels, bookRow, createLedger, buyRow, sellRow, closedRow, orderRow, fillsRow, transferRow, cashRow, eventRow, pathRow, readVersion, FILE, PATH_FILE };
+module.exports = { askLevels, bidLevels, bookRow, createLedger, buyRow, sellRow, closedRow, orderRow, fillsRow, transferRow, cashRow, eventRow, pathRow, readVersion, FILE, PATH_FILE };
