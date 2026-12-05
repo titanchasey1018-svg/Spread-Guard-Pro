@@ -3050,7 +3050,7 @@ async function step(b) {
       const side = ownedSide(b)||heldSide(b);
       if (!side) { addLog(b, 'Position no longer open'); b.phase = 'WAIT_NEXT'; addLog(b, 'Waiting for next session'); break; }
       if (!ownedTrade(b)) {
-      if (b.running && b.position !== 0 && b.market?.ticker) {
+      if (b.running && b.position !== 0 && b.market?.ticker && !LiveTrial.active(b)) { // v304: the trial never adopts a position it did not record
         const adoptSide = b.position > 0 ? 'yes' : 'no';
         const adoptCnt = Math.abs(b.position);
         const adoptPx = Number(b.positionAvg) > 0 ? Number(b.positionAvg) : ((adoptSide === 'yes' ? Number(b.quote?.upAsk) : Number(b.quote?.downAsk)) / 100 || 0.50);
@@ -3058,6 +3058,7 @@ async function step(b) {
         persist();
         addLog(b, `Adopted open ${adoptSide === 'yes' ? 'UP' : 'DOWN'} ${adoptCnt}x position into active exit protection.`, 'warn');
       } else {
+        if (LiveTrial.active(b) && b.position !== 0) ledgerOnce(`unrec:${b.market?.ticker}:${b.position}`, () => TradeLedger.eventRow(b, 'unrecorded-position', `Exchange shows ${b.position}; the trial does not adopt positions.`));
         addLog(b, 'External position detected; this copy will not manage it.', 'warn');
         b.phase = 'WAIT_NEXT'; break;
       }
