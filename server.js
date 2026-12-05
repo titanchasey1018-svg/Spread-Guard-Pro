@@ -20,6 +20,10 @@ const PostExit = require('./post-exit');
 const Cm150Exit = require('./cm150-exit');
 const LiveTrial = require('./live-trial');
 const TradeLog = require('./trade-log');
+const TradeLedger = require('./trade-ledger');
+const appendLedger = TradeLedger.createLedger();
+const appendPath = TradeLedger.createLedger({ target: TradeLedger.PATH_FILE, testName: 'trade-paths.test.jsonl' });
+const ledger = (fn) => { try { appendLedger(fn()); } catch {} };
 const TradeReplay = require('./trade-replay');
 const EntryTally = require('./entry-tally');
 const LowHighSpread = require('./public/low-high-spread');
@@ -283,6 +287,13 @@ function recordResult(b, row) {
   if(Number.isFinite(row.tradePnl))row.tradePnl=c2(row.tradePnl);
   Safety.recordResult(b.riskLedger,b.history,row);
   PaperPair.result(b.paperMarketPair,row);
+  try{appendLedger(TradeLedger.closedRow(b,row));}catch{}
+  try{if(Array.isArray(row.path)&&row.path.length)appendPath(TradeLedger.pathRow(b,row,row.path));}catch{}
+  try{if(row.completed!==false&&LiveTrial.active(b)&&b.creds)setTimeout(async()=>{ // balance lags the fill by about 3 s on Demo
+    try{const bal=await kalshi(envOf(b),'GET','/portfolio/balance',{creds:b.creds});
+      const idx=b.market?.exchangeIndex;
+      ledger(()=>TradeLedger.cashRow(b,{when:'after-close',tradeId:row.tradeId,shardCash:Number.isInteger(idx)?LiveTrial.shardCash(bal,idx):null,totalCash:Number(bal?.balance_dollars)}));}catch{}
+  },8000);}catch{}
   b.history.push(row);
   if (b.history.length > 500) b.history.splice(0, b.history.length - 500);
   const r = row.pnl;
@@ -444,6 +455,7 @@ function annotateVolatilityEntry(b){
 
 function ledgerBuy(b, f) {
   if (!f || !(f.filled > 0)) return;
+  setImmediate(()=>{try{appendLedger(TradeLedger.buyRow(b,f));}catch{}});
   const side = f.side, t = b.market.ticker;
   if (b.open && (b.open.ticker !== t || b.open.side !== side)) { b.pendingSettle.push({ ...b.open, at: Date.now() }); b.open = null; }
   if (!b.open) {
@@ -498,6 +510,7 @@ function ledgerSell(b, f, how, observePostBail=recordPostBail) {
   const entryFee = o.fee * (q / o.count);
   const pnl = (f.px - o.avg) * q - f.fee * (q / f.filled) - entryFee;
   o.realizedPnl=(o.realizedPnl||0)+pnl;
+  try{appendLedger(TradeLedger.sellRow(b,f,how,pnl));}catch{}
   const entryRecord = Entry.record(b);
   const soldAt=Date.now(),m=marketFeed(b).snapshot(b.market.strike,b.quote?.ts);
   const completed=q>=o.count-1e-9;
@@ -856,6 +869,7 @@ function checkBuySafety(b,side,count,automatic) {
 function trialHalt(b, reason) {
   if (!b.liveTrial || b.liveTrial.halt) return;
   b.liveTrial.halt = reason;
+  ledger(() => TradeLedger.eventRow(b, 'halt', reason));
   addLog(b, `LIVE TRIAL HALTED: ${reason} New buys stopped. Exits stay monitored until flat, then the bot stops and disarms.`, 'bad');
   persist();
 }
@@ -865,6 +879,7 @@ async function trialCashCheck(b, need) {
   const bal = await kRetry(() => kalshi(envOf(b), 'GET', '/portfolio/balance', { creds: b.creds }));
   const have = LiveTrial.shardCash(bal, idx);
   if (have == null) throw new Error('Cash for this market could not be verified. No buy sent.');
+  ledger(() => TradeLedger.cashRow(b, { when: 'buy-check', shardCash: have, totalCash: Number(bal?.balance_dollars) }));
   if (have >= need) return;
   // v300: top up only this market's balance, only by the shortfall, from your own other balances.
   const short = need - have, T = LiveTrial.LIMITS;
@@ -882,6 +897,7 @@ async function trialCashCheck(b, need) {
       client_transfer_id: crypto.randomUUID(), source: 'event_contract', destination: 'event_contract', amount: centicents,
       source_exchange_shard: src.exchange_index, destination_exchange_shard: idx } });
     b.liveTrial.moved += centicents / 10000;
+    ledger(() => TradeLedger.transferRow(b, { fromShard: src.exchange_index, toShard: idx, amount: centicents / 10000, before: have, need }));
     addLog(b, `Live trial moved $${(centicents / 10000).toFixed(2)} from balance ${src.exchange_index} into this market's balance.`, 'info');
     left -= centicents / 10000;
   }
@@ -902,7 +918,7 @@ async function verifyOrderFills(b, r, tside, filled, px) {
     try {
       const page = await kalshi(envOf(b), 'GET', `/portfolio/fills?order_id=${encodeURIComponent(r.order_id)}`, { creds: b.creds });
       last = LiveTrial.verifyFills({ side: tside, respFilled: filled, respPx: px, fills: page?.fills });
-      if (last.ok) return last;
+      if (last.ok) { ledger(() => TradeLedger.fillsRow(b, r.order_id, page?.fills)); return last; }
     } catch (e) { last = { ok: false, reason: `Fill lookup failed: ${e.message}` }; }
     await sleep(500);
   }
@@ -1156,12 +1172,16 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
       const _tSend = Date.now();
       r = await kalshi(envOf(b), 'POST', '/portfolio/events/orders', { creds: b.creds, body });
       addLog(b, `Kalshi order response in ${Date.now() - _tSend}ms (fill=${Number(r?.fill_count || 0)}/${count})`, 'info');
+      ledger(() => TradeLedger.orderRow(b, { action, side, count, askCents: side === 'UP' ? q.upAsk : q.downAsk, bidCents: side === 'UP' ? q.upBid : q.downBid,
+        limit: Number(body.price) * 100, clientOrderId: body.client_order_id, orderId: r?.order_id, filled: r?.fill_count, avgPriceYes: r?.average_fill_price, ms: Date.now() - _tSend }));
     } catch (postErr) {
       if (useMaker && String(postErr?.message || "").includes("400")) {
         const iocBody = { ...body, time_in_force: "immediate_or_cancel", self_trade_prevention_type: "taker_at_cross" };
         delete iocBody.post_only;
         r = await kalshi(envOf(b), 'POST', '/portfolio/events/orders', { creds: b.creds, body: iocBody });
       } else {
+        ledger(() => TradeLedger.orderRow(b, { action, side, count, askCents: side === 'UP' ? q.upAsk : q.downAsk, bidCents: side === 'UP' ? q.upBid : q.downBid,
+          limit: Number(body.price) * 100, clientOrderId: body.client_order_id, filled: 0, error: postErr.message }));
         throw postErr;
       }
     }
@@ -1666,7 +1686,7 @@ function evaluateCm150Matrix(b, m, sr) {
       { label: 'Barrier +$1.50 armed (needs +$1.50 peak)', pass: !!o.cm150Armed, val: o.cm150Armed ? `ARMED · floor ${usd(Number(o.cm150Barrier))} (follows peak)` : 'not yet' },
       { label: 'Break-even lock', pass: true, val: b.settings?.cm150BreakEvenEnabled === true ? (o.cm150BeArmed ? `ARMED · near zero ${sec(o.cm150BeMs)} of 2.0s` : 'not yet') : 'OFF (hold test)' },
       { label: 'Stop -$1.25 (3.0s)', pass: true, val: b.settings?.cm150StopEnabled === true ? `at stop ${sec(o.cm150StopMs)} of 3.0s` : 'OFF (hold test)' },
-      { label: 'Spot reversal ($10, 3.0s)', pass: true, val: (b.settings?.mode === 'paper' && b.settings?.cm150SpotReversalEnabled !== false) ? `ON (Paper test) ${sec(o.cm150SpotMs)} of 3.0s` : 'OFF' }
+      { label: 'Spot reversal ($10, 3.0s)', pass: true, val: ((b.settings?.mode === 'paper' || LiveTrial.active(b)) && b.settings?.cm150SpotReversalEnabled !== false) ? `ON (${b.settings?.mode === 'paper' ? 'Paper test' : 'Live trial'}) ${sec(o.cm150SpotMs)} of 3.0s` : 'OFF' }
     ];
   }
   return { profile: 'Crowd Momentum +$1.50', rules: sr, up: Cm150.sideChecks('UP', p), down: Cm150.sideChecks('DOWN', p), exitChecks };
@@ -2017,6 +2037,7 @@ async function buyWithRetry(b, side) {
         addLog(b, `Retry blocked: ${e.message} An earlier buy order was submitted; entry stays paused to avoid a duplicate. Check orders and positions before retrying.`, 'warn');
         return false;
       }
+      ledger(() => TradeLedger.eventRow(b, 'order-error', e.message));
       addLog(b, `Order error: ${e.message}. Check account before retrying.`, 'bad'); return false;
     }
     await sleep(s.mode === 'paper' ? 300 : 1500);
