@@ -691,7 +691,7 @@ function newBot(id,asset='BTC',root=null) {
   if (process.env.NODE_ENV!=='test'&&!global._sgWsWakeHooked) { global._sgWsWakeHooked = true; setInterval(() => { if (typeof bots !== 'undefined') for (const x of Object.values(bots || {})) { if (x && x.running && !x.busy && (x.phase === 'MONITOR_ENTRY' || x.phase === 'MONITOR_EXIT')) wakeLoop(x); } }, 60); }
   if (process.env.NODE_ENV!=='test'&&!global._sgBookRecHooked) { global._sgBookRecHooked = true; // v311
     const appendBookPath = TradeLedger.createLedger({ target: BookRec.FILE, testName: 'book-paths.test.jsonl' });
-    BookRec.start({ bots: () => (typeof bots !== 'undefined' ? bots : {}), active: x => LiveTrial.active(x), version: TradeLedger.readVersion(),
+    BookRec.start({ spotOf: x => { try { const m = marketFeed(x).snapshot(x.market?.strike, x.quote?.ts); return m && m.ready === true ? m.nowDiff : null; } catch { return null; } }, bots: () => (typeof bots !== 'undefined' ? bots : {}), active: x => LiveTrial.active(x), version: TradeLedger.readVersion(),
       readBook: async (x, tk) => (await kalshi(envOf(x), 'GET', `/markets/${encodeURIComponent(tk)}/orderbook?depth=10`, { creds: readCreds(x) }))?.orderbook_fp,
       write: row => appendBookPath(row) }); }
   return b;
@@ -770,6 +770,26 @@ async function findMarket(b) {
   return list[0] || null;
 }
 
+// v312: while a trial position is open and the switch is on, replace the shown bid and ask with the real order book.
+// Read at most every 400 ms; a failed read leaves the shown quote in place and is logged (rate-limited).
+async function overlayRealBook(b) {
+  const now = Date.now(), c = b._rbCache;
+  try {
+    let rb;
+    if (c && c.ticker === b.market.ticker && now - c.ts < LiveTrial.DIP.bookEveryMs) rb = c;
+    else {
+      const ob = await kalshi(envOf(b), 'GET', `/markets/${encodeURIComponent(b.market.ticker)}/orderbook?depth=10`, { creds: readCreds(b) });
+      const q = LiveTrial.realBookQuote(ob?.orderbook_fp);
+      if (!q) throw new Error('Order book incomplete');
+      rb = b._rbCache = { ts: Date.now(), ticker: b.market.ticker, q };
+    }
+    b.quote.marketQuote = { upBid: b.quote.upBid, upAsk: b.quote.upAsk, downBid: b.quote.downBid, downAsk: b.quote.downAsk };
+    Object.assign(b.quote, rb.q, { source: 'book', bookTs: rb.ts, netProfitBid: { up: (rb.q.upBid / 100).toFixed(4), down: (rb.q.downBid / 100).toFixed(4) } });
+  } catch (e) {
+    b.quote.source = 'market';
+    if (!b._rbFailAt || now - b._rbFailAt > 30000) { b._rbFailAt = now; ledger(() => TradeLedger.eventRow(b, 'real-book-read-failed', e.message)); }
+  }
+}
 async function refreshQuote(b) {
   if (!b.market) return;
   const requestedAt=Date.now();
@@ -804,6 +824,7 @@ async function refreshQuote(b) {
       up:m.yes_bid_dollars??null,down:m.no_bid_dollars??null,
     }:null,
   };
+  if (LiveTrial.realBookOn(b) && b.open && b.open.ticker === b.market.ticker) await overlayRealBook(b); // v312: exits see the real book, not the 10-second market snapshot
   const strike = Number(m.floor_strike);
   if (m.floor_strike != null && Number.isFinite(strike)) b.market.strike = strike;
   if (m.yes_sub_title) b.market.sub = m.yes_sub_title;
@@ -1215,7 +1236,7 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
       _logPreBook(r?.order_id);
       addLog(b, `Kalshi order response in ${Date.now() - _tSend}ms (fill=${Number(r?.fill_count || 0)}/${count})`, 'info');
       ledger(() => TradeLedger.orderRow(b, { action, side, count, askCents: side === 'UP' ? q.upAsk : q.downAsk, bidCents: side === 'UP' ? q.upBid : q.downBid,
-        limit: Number(body.price) * 100, clientOrderId: body.client_order_id, orderId: r?.order_id, filled: r?.fill_count, avgPriceYes: r?.average_fill_price, ms: Date.now() - _tSend, quoteAgeMs: Number.isFinite(q.ts) ? _tSend - q.ts : null }));
+        limit: Number(body.price) * 100, clientOrderId: body.client_order_id, orderId: r?.order_id, filled: r?.fill_count, avgPriceYes: r?.average_fill_price, ms: Date.now() - _tSend, quoteAgeMs: Number.isFinite(q.ts) ? _tSend - q.ts : null, quoteSource: q.source || 'market' }));
       if (trial && action === 'buy' && !(Number(r?.fill_count || 0) > 0)) void (async () => { // v305: read-only look at the real book right after a miss
         const t0 = Date.now(), tk = b.market.ticker;
         try {
@@ -2135,6 +2156,7 @@ async function sellWithRetry(b, side) {
       const r = await placeOrder(b, side, 'sell', qty);
       ledgerSell(b, r?._fill, b.phase === 'SELLING' ?
         /spot-reversal/i.test(String(b.guardDecision?.reason || '')) ? 'spot-reversal exit' :
+        b.guardDecision?.exitKind === 'dip-exit' ? 'high-price dip exit' :
         b.guardDecision?.exitKind === 'contract-loss' ? 'contract loss protection' :
         b.guardDecision?.exitKind === 'contract-profit' ?
           b.guardDecision.contractProfit?.kind==='staged'?'staged profit trailing exit':
@@ -2610,6 +2632,11 @@ function updateExitDecision(b,m,side,now){
       fastDrop: b.settings?.cm150FastDropEnabled !== false, breakEven: b.settings?.cm150BreakEvenEnabled === true,
       stop: b.settings?.cm150StopEnabled === true, spotReversal: _srOn, spotGap: _srGap }); // v280 Paper test: stop and break-even lock are OFF unless a setting turns them on.
     if (hit) { d.action = hit.action; d.reason = hit.reason; d.exitKind = hit.exitKind; }
+    else if (LiveTrial.dipOn(b) && b.running && b.quote?.source === 'book' && Date.now() - b.quote.bookTs < LiveTrial.DIP.bookMaxAgeMs) { // v312 high-price dip exit, real bid only
+      b.open.dip = b.open.dip || {};
+      const dx = LiveTrial.dipExit(b.open.dip, Number(side === 'UP' ? b.quote.upBid : b.quote.downBid), Date.now(), { minBid: b.liveTrial.dipMinBid, drop: b.liveTrial.dipDrop });
+      if (dx.sell) { d.action = 'SELL'; d.exitKind = 'dip-exit'; d.reason = `High-price dip exit (${side}): the real bid peaked at ${dx.peak}c and has been ${b.liveTrial.dipDrop}c or more below it for ${dx.seconds.toFixed(1)}s (now ${dx.bid}c).`; }
+    }
     try { // v282 read-only price path. Never used in a decision.
       const _pm = marketFeed(b).snapshot(b.market?.strike, b.quote?.ts);
       const _pk = typeof indexFeed !== 'undefined' ? indexFeed.snapshot(b) : null;
@@ -3236,7 +3263,7 @@ function publicState(b) {
     kalshiIndex: indexFeed.snapshot(b),
     guard: b.guardDecision,
     armedLive: b.armedLive,
-    liveTrial: b.liveTrial ? { on: b.liveTrial.on === true, halt: b.liveTrial.halt || null } : null,
+    liveTrial: b.liveTrial ? { on: b.liveTrial.on === true, halt: b.liveTrial.halt || null, realBook: b.liveTrial.realBook === true, dipExit: b.liveTrial.dipExit === true, dipMinBid: b.liveTrial.dipMinBid || LiveTrial.DIP.minBid, dipDrop: b.liveTrial.dipDrop || LiveTrial.DIP.drop } : null,
     enteredTicker: b.enteredTicker,
     entryEligibility: Entry.status(b),
     entryWindow: EntryWindow.evaluate(b.settings,b.market,Date.now()),
@@ -3528,6 +3555,19 @@ const server = http.createServer(async (req, res) => {
       b.settings.contrarianScalpEnabled = !cur;
       persist();
       return send(res, 200, { ok: true, contrarianScalpEnabled: b.settings.contrarianScalpEnabled });
+    }
+    if (url.pathname === '/api/live-trial-options' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (!LiveTrial.active(b)) return send(res, 400, { error: 'Turn the Live trial on first.' });
+      if (b.open || (Number.isFinite(b.position) && b.position !== 0)) return send(res, 400, { error: 'Close the open position first.' });
+      const r = LiveTrial.parseOptions(body, b.liveTrial);
+      if (r.error) return send(res, 400, { error: r.error });
+      Object.assign(b.liveTrial, r.options);
+      const o = r.options;
+      addLog(b, `Live trial options: real-book exits ${o.realBook ? 'ON' : 'off'}, high-price dip exit ${o.dipExit ? `ON (from ${o.dipMinBid}c, ${o.dipDrop}c dip)` : 'off'}.`, 'warn');
+      ledger(() => TradeLedger.eventRow(b, 'trial-options', JSON.stringify(o)));
+      persist();
+      return send(res, 200, publicState(b));
     }
     if (url.pathname === '/api/live-trial' && req.method === 'POST') {
       const body = await readBody(req);

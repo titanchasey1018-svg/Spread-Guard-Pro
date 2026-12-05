@@ -21,18 +21,18 @@ function sampleRow(open, side, x, d) {
     t: Math.round((d.nowMs - (open.startedAt || d.nowMs)) / 100) / 10, realBid: top.bid, realBidSize: top.bidSize, realAsk: top.ask, realAskSize: top.askSize,
     shownBid: num(d.shownBid), shownAsk: num(d.shownAsk), spot: num(d.spot), readMs: num(x.ms), error: x.error || null };
 }
-function start({ bots, active, readBook, write, version, everyMs = 1000, setIntervalFn = setInterval }) {
+function start({ bots, active, spotOf, readBook, write, version, everyMs = 1000, setIntervalFn = setInterval }) {
   const busy = new WeakSet();
   const tick = () => {
     for (const b of Object.values(bots() || {})) {
       try {
         const o = b?.open;
         if (!b || !b.running || !o || !o.ticker || !active(b) || b.market?.ticker !== o.ticker || busy.has(b)) continue;
-        const side = o.side === 'yes' ? 'UP' : 'DOWN', q = b.quote || {};
+        const side = o.side === 'yes' ? 'UP' : 'DOWN', q = b.quote?.marketQuote || b.quote || {}; // the market snapshot, even when the real book is overlaid
         busy.add(b);
         const t0 = Date.now();
         (async () => readBook(b, o.ticker))().then(book => ({ book, ms: Date.now() - t0 }), e => ({ error: e.message, ms: Date.now() - t0 }))
-          .then(x => { try { write(sampleRow(o, side, x, { nowMs: t0, version, shownBid: side === 'UP' ? q.upBid : q.downBid, shownAsk: side === 'UP' ? q.upAsk : q.downAsk, spot: b.fairValue?.nowDiff })); } catch {} })
+          .then(x => { try { write(sampleRow(o, side, x, { nowMs: t0, version, shownBid: side === 'UP' ? q.upBid : q.downBid, shownAsk: side === 'UP' ? q.upAsk : q.downAsk, spot: spotOf ? spotOf(b) : b.fairValue?.nowDiff })); } catch {} })
           .finally(() => busy.delete(b));
       } catch {}
     }

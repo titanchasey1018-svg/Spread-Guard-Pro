@@ -798,6 +798,12 @@
     { const lt = state.liveTrial, on = !!(lt && lt.on);
       $('trialStatus').textContent = !on ? 'Live trial is off. Arming now would use the regular Live rules, not the capped trial.'
         : lt.halt ? `Live trial HALTED: ${lt.halt}` : 'Live trial is on: 69¢ ceiling, up to 15 contracts, $10 per trade, immediate-or-cancel orders, $50 day-loss limit.';
+      { const ro = $('trialOptions'); ro.hidden = !on || !!(state.openTrade || state.open) || Number(state.position || 0) !== 0;
+        const rb = !!(lt && lt.realBook), dp = !!(lt && lt.dipExit);
+        $('trialOptStatus').textContent = !on ? '' : (rb ? 'Real-book exits are on: exits use the real order book, read about every half second while a position is open.' : 'Real-book exits are off. Exits use the market snapshot, which can be up to 10 seconds old.') + (dp ? ` High-price dip exit is on: from ${lt.dipMinBid}c, sells on a ${lt.dipDrop}c dip.` : ' High-price dip exit is off.');
+        $('rbToggle').textContent = rb ? 'Turn real-book exits off' : 'Turn real-book exits on';
+        $('dipToggle').textContent = dp ? 'Turn high-price dip exit off' : 'Turn high-price dip exit on'; $('dipToggle').disabled = !rb && !dp;
+        if (document.activeElement !== $('dipMinBid') && lt) $('dipMinBid').value = lt.dipMinBid; if (document.activeElement !== $('dipDrop') && lt) $('dipDrop').value = lt.dipDrop; }
       $('trialOn').hidden = on; $('trialOff').hidden = !on; $('trialOff').disabled = !!state.running; $('trialOff').title = state.running ? 'Stop the bot first.' : ''; }
     $('armStatus').textContent = state.armedLive ? `${s.mode.toUpperCase()} trading is armed for this runtime.` : 'Trading is not armed.';
     $('armTrading').disabled = state.coinReviewed===false || state.running || !state.hasKey || state.keyEnv !== s.mode || state.armedLive;
@@ -1570,6 +1576,10 @@
       await perform(() => api('/api/live-trial',{confirm:'LIVE TRIAL 1 CONTRACT'})); feedback('settingsFeedback','Live trial is on. Arm and start when ready.','success');
     } catch(err) { feedback('settingsFeedback',err.message,'error'); }
   };
+  const trialOpt = async (body, msg) => { try { await perform(() => api('/api/live-trial-options', body)); feedback('settingsFeedback', msg, 'success'); } catch (err) { feedback('settingsFeedback', err.message, 'error'); } };
+  $('rbToggle').onclick = () => { const on = !(state.liveTrial && state.liveTrial.realBook); return trialOpt(on ? { realBook: true } : { realBook: false, dipExit: false }, on ? 'Real-book exits are on.' : 'Real-book exits are off.'); };
+  $('dipToggle').onclick = () => { const on = !(state.liveTrial && state.liveTrial.dipExit); return trialOpt({ dipExit: on }, on ? 'High-price dip exit is on.' : 'High-price dip exit is off.'); };
+  $('dipSave').onclick = () => trialOpt({ dipMinBid: Number($('dipMinBid').value), dipDrop: Number($('dipDrop').value) }, 'Dip numbers saved.');
   $('trialOff').onclick = async () => {
     try { await perform(() => api('/api/live-trial',{enabled:false})); feedback('settingsFeedback','Live trial is off.','success'); }
     catch(err) { feedback('settingsFeedback',err.message,'error'); }
