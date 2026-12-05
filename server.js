@@ -865,7 +865,34 @@ async function trialCashCheck(b, need) {
   const bal = await kRetry(() => kalshi(envOf(b), 'GET', '/portfolio/balance', { creds: b.creds }));
   const have = LiveTrial.shardCash(bal, idx);
   if (have == null) throw new Error('Cash for this market could not be verified. No buy sent.');
-  if (have < need) throw new Error(`Not enough cash in this market's balance ($${have.toFixed(2)} of $${need.toFixed(2)}). No transfer is made in the trial. No buy sent.`);
+  if (have >= need) return;
+  // v300: top up only this market's balance, only by the shortfall, from your own other balances.
+  const short = need - have, T = LiveTrial.LIMITS;
+  if (short > T.maxTransferDollars) throw new Error(`Shortfall $${short.toFixed(2)} is above the $${T.maxTransferDollars} per-transfer limit. No buy sent.`);
+  b.liveTrial.moved = b.liveTrial.moved || 0;
+  if (b.liveTrial.moved + short > T.maxTransferTotal) throw new Error(`Trial transfers would pass $${T.maxTransferTotal} in total. No buy sent.`);
+  const rows = (Array.isArray(bal.balance_breakdown) ? bal.balance_breakdown : []).filter(x => x.exchange_index !== idx && Number(x.balance) > 0);
+  let left = short;
+  for (const src of rows) {
+    if (left <= 0.00005) break;
+    const take = Math.min(left, Number(src.balance));
+    const centicents = Math.ceil(take * 10000);
+    if (centicents < 1) continue;
+    await kalshi(envOf(b), 'POST', '/portfolio/intra_exchange_instance_transfer', { creds: b.creds, body: {
+      client_transfer_id: crypto.randomUUID(), source: 'event_contract', destination: 'event_contract', amount: centicents,
+      source_exchange_shard: src.exchange_index, destination_exchange_shard: idx } });
+    b.liveTrial.moved += centicents / 10000;
+    addLog(b, `Live trial moved $${(centicents / 10000).toFixed(2)} from balance ${src.exchange_index} into this market's balance.`, 'info');
+    left -= centicents / 10000;
+  }
+  if (left > 0.005) throw new Error(`Other balances cannot cover the shortfall ($${short.toFixed(2)}). No buy sent.`);
+  for (let i = 0; i < 10; i++) { // transfers settle asynchronously
+    await sleep(700);
+    const again = LiveTrial.shardCash(await kalshi(envOf(b), 'GET', '/portfolio/balance', { creds: b.creds }), idx);
+    if (again != null && again >= need) return;
+  }
+  trialHalt(b, 'Transfer was sent but the market balance did not show the cash.');
+  throw new Error('Transfer was sent but the balance did not update. Trial halted. No buy sent.');
 }
 async function verifyOrderFills(b, r, tside, filled, px) {
   if (!r?.order_id) return { ok: false, reason: 'The order response has no order id.' };
