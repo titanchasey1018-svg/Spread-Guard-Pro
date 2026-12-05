@@ -51,3 +51,9 @@ test('book rows read the ask side from the bid-only book',()=>{
   assert.equal(L.bookRow(b,{side:'UP',error:'x'}).levels,null);
   assert.equal(L.orderRow(b,{action:'buy',quoteAgeMs:850}).quoteAgeMs,850);
 });
+test('book rows record when they were read and link by client order id',()=>{
+  const b={settings:{mode:'live'},liveTrial:{on:true},market:{ticker:'T'}};
+  const r=L.bookRow(b,{when:'at-send',clientOrderId:'c1',side:'DOWN',quoteAgeMs:700,delayMs:55,book:{yes_dollars:[['0.34','10']]}});
+  assert.equal(r.when,'at-send');assert.equal(r.clientOrderId,'c1');assert.equal(r.quoteAgeMs,700);assert.equal(r.levels[0].askCents,66);
+  assert.equal(L.bookRow(b,{side:'UP'}).when,'after-miss');
+});
