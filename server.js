@@ -2113,6 +2113,7 @@ async function sellWithRetry(b, side) {
       addLog(b, `Closing ${side}: ${qty} contracts (attempt ${i})`);
       const r = await placeOrder(b, side, 'sell', qty);
       ledgerSell(b, r?._fill, b.phase === 'SELLING' ?
+        /spot-reversal/i.test(String(b.guardDecision?.reason || '')) ? 'spot-reversal exit' :
         b.guardDecision?.exitKind === 'contract-loss' ? 'contract loss protection' :
         b.guardDecision?.exitKind === 'contract-profit' ?
           b.guardDecision.contractProfit?.kind==='staged'?'staged profit trailing exit':
@@ -3079,7 +3080,8 @@ async function step(b) {
         addLog(b, `Adopted open ${adoptSide === 'yes' ? 'UP' : 'DOWN'} ${adoptCnt}x position into active exit protection.`, 'warn');
       } else {
         if (LiveTrial.active(b) && b.position !== 0) ledgerOnce(`unrec:${b.market?.ticker}:${b.position}`, () => TradeLedger.eventRow(b, 'unrecorded-position', `Exchange shows ${b.position}; the trial does not adopt positions.`));
-        addLog(b, 'External position detected; this copy will not manage it.', 'warn');
+        if (LiveTrial.active(b)) addLog(b, 'Exchange position not in the recorded fills yet; waiting. The trial halts if it lasts.', 'info');
+        else addLog(b, 'External position detected; this copy will not manage it.', 'warn');
         b.phase = 'WAIT_NEXT'; break;
       }
     }
