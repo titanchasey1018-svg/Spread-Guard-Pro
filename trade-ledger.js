@@ -28,12 +28,29 @@ function orderRow(b, d) {
   return row('order', b, { ticker: b?.market?.ticker || null, tradeId: b?.open?.tradeId || null,
     action: d.action, side: d.side, count: num(d.count), askCents: num(d.askCents), bidCents: num(d.bidCents),
     limit: num(d.limit), clientOrderId: d.clientOrderId || null, orderId: d.orderId || null,
-    filled: num(d.filled), avgPriceYes: num(d.avgPriceYes), ms: num(d.ms), error: d.error || null });
+    filled: num(d.filled), avgPriceYes: num(d.avgPriceYes), ms: num(d.ms), quoteAgeMs: num(d.quoteAgeMs), error: d.error || null });
 }
 // Kalshi's own fill records for an order (ids, YES price, count, real fee).
 function fillsRow(b, orderId, fills) {
   return row('fills', b, { orderId: orderId || null, fills: (Array.isArray(fills) ? fills : []).map(f =>
     pick(f, ['fill_id', 'trade_id', 'order_id', 'count_fp', 'yes_price_dollars', 'fee_cost', 'created_time', 'ts'])) });
+}
+// Best asks for the side we tried to buy, from Kalshi's bid-only book. UP buys YES (ask = 100 - best NO bid);
+// DOWN buys NO (ask = 100 - best YES bid). Prices in cents of the contract we hold. Top three levels.
+function askLevels(book, side) {
+  const rows = side === 'UP' ? book?.no_dollars : book?.yes_dollars;
+  if (!Array.isArray(rows)) return null;
+  const lv = rows.map(r => Array.isArray(r) ? [Number(r[0]), Number(r[1])] : null)
+    .filter(r => r && Number.isFinite(r[0]) && Number.isFinite(r[1]) && r[0] > 0 && r[0] < 1)
+    .sort((a, z) => z[0] - a[0]).slice(0, 3)
+    .map(([p, q]) => ({ askCents: Math.round((1 - p) * 10000) / 100, size: q }));
+  return lv.length ? lv : null;
+}
+// Read right after a missed buy: what the real book looked like against the price we sent.
+function bookRow(b, d) {
+  return row('book', b, { ticker: d.ticker || null, orderId: d.orderId || null, side: d.side,
+    limitCents: num(d.limitCents), quotedAskCents: num(d.quotedAskCents), delayMs: num(d.delayMs),
+    levels: askLevels(d.book, d.side), error: d.error || null });
 }
 function transferRow(b, d) {
   return row('transfer', b, { ticker: b?.market?.ticker || null, fromShard: num(d.fromShard), toShard: num(d.toShard),
@@ -75,4 +92,4 @@ function createLedger({ env = process.env, execArgv = process.execArgv, io = fs,
     } catch {} // a ledger write problem must never interrupt trading
   };
 }
-module.exports = { createLedger, buyRow, sellRow, closedRow, orderRow, fillsRow, transferRow, cashRow, eventRow, pathRow, readVersion, FILE, PATH_FILE };
+module.exports = { askLevels, bookRow, createLedger, buyRow, sellRow, closedRow, orderRow, fillsRow, transferRow, cashRow, eventRow, pathRow, readVersion, FILE, PATH_FILE };
