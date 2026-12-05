@@ -20,6 +20,8 @@ const PostExit = require('./post-exit');
 const Cm150Exit = require('./cm150-exit');
 const LiveTrial = require('./live-trial');
 const TradeLog = require('./trade-log');
+const TradeLedger = require('./trade-ledger');
+const appendLedger = TradeLedger.createLedger();
 const TradeReplay = require('./trade-replay');
 const EntryTally = require('./entry-tally');
 const LowHighSpread = require('./public/low-high-spread');
@@ -283,6 +285,7 @@ function recordResult(b, row) {
   if(Number.isFinite(row.tradePnl))row.tradePnl=c2(row.tradePnl);
   Safety.recordResult(b.riskLedger,b.history,row);
   PaperPair.result(b.paperMarketPair,row);
+  try{appendLedger(TradeLedger.closedRow(b,row));}catch{}
   b.history.push(row);
   if (b.history.length > 500) b.history.splice(0, b.history.length - 500);
   const r = row.pnl;
@@ -444,6 +447,7 @@ function annotateVolatilityEntry(b){
 
 function ledgerBuy(b, f) {
   if (!f || !(f.filled > 0)) return;
+  setImmediate(()=>{try{appendLedger(TradeLedger.buyRow(b,f));}catch{}});
   const side = f.side, t = b.market.ticker;
   if (b.open && (b.open.ticker !== t || b.open.side !== side)) { b.pendingSettle.push({ ...b.open, at: Date.now() }); b.open = null; }
   if (!b.open) {
@@ -498,6 +502,7 @@ function ledgerSell(b, f, how, observePostBail=recordPostBail) {
   const entryFee = o.fee * (q / o.count);
   const pnl = (f.px - o.avg) * q - f.fee * (q / f.filled) - entryFee;
   o.realizedPnl=(o.realizedPnl||0)+pnl;
+  try{appendLedger(TradeLedger.sellRow(b,f,how,pnl));}catch{}
   const entryRecord = Entry.record(b);
   const soldAt=Date.now(),m=marketFeed(b).snapshot(b.market.strike,b.quote?.ts);
   const completed=q>=o.count-1e-9;
