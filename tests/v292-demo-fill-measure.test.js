@@ -41,3 +41,14 @@ test('credentials are never printed and a missing key stops before any request',
   assert.doesNotMatch(src, /console\.(log|error)\([^)]*(keyId|privateKey|creds\.key|DEMO_KEY)/);
   assert.doesNotMatch(src, /log\([^)]*(keyId|DEMO_KEY_ID)/);
 });
+
+test('DOWN path: NO buys go to the ask book, NO sells to the bid book, and NO fills are priced as 1 minus the YES price', () => {
+  assert.equal(M.bookFor('yes', 'buy'), 'bid'); assert.equal(M.bookFor('yes', 'sell'), 'ask');
+  assert.equal(M.bookFor('no', 'buy'), 'ask'); assert.equal(M.bookFor('no', 'sell'), 'bid');
+  const buy = M.reconcile({ side: 'buy', contract: 'no', fills: [{ count_fp: '1.00', yes_price_dollars: '0.3800', fee_cost: '0.0165' }], balanceBefore: 10, balanceAfter: 10 - 0.62 - 0.0165 });
+  assert.equal(buy.revenue, -0.62); assert.equal(buy.balanceMatchesRevenueMinusFeeCost, true);
+  assert.equal(buy.model, M.modelFee(1, 0.62));
+  const sell = M.reconcile({ side: 'sell', contract: 'no', fills: [{ count_fp: '1.00', yes_price_dollars: '0.3700', fee_cost: '0.0165' }], balanceBefore: 10, balanceAfter: 10 + 0.63 - 0.0165 });
+  assert.equal(sell.revenue, 0.63); assert.equal(sell.balanceMatchesRevenueMinusFeeCost, true);
+});
+test('an unknown --side stops before any request', () => { assert.match(src, /--side must be yes or no\. Nothing was sent/); });

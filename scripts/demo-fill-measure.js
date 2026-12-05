@@ -8,7 +8,8 @@
 // and no order is sent unless --confirm-demo is passed. Credentials come only from two environment variables and are never printed.
 //   DEMO_KEY_ID    Demo API key id
 //   DEMO_KEY_FILE  path to the Demo private key PEM file
-// Usage: node scripts/demo-fill-measure.js [--cycles N] [--confirm-demo]
+// Usage: node scripts/demo-fill-measure.js [--side yes|no] [--cycles N] [--confirm-demo]
+// --side no measures the DOWN path the bot uses: buy NO is an ask-book order at the YES price 1 minus the NO price; sell NO is a reduce-only bid-book order.
 const crypto = require('crypto');
 const fs = require('fs');
 
@@ -72,13 +73,16 @@ async function findMarket(creds) {
   }
   return pick;
 }
+// Which book an order goes to. YES: buy = bid, sell = ask. NO (DOWN): buy = ask, sell = bid. Price is always the YES price.
+function bookFor(contract, action) { return (contract === 'no') === (action === 'buy') ? 'ask' : 'bid'; }
 // Compare one order's recorded fills with the balance change. side 'buy' pays price, 'sell' receives it (YES book).
-function reconcile({ side, fills, balanceBefore, balanceAfter }) {
+function reconcile({ side, fills, balanceBefore, balanceAfter, contract = 'yes' }) {
+  const own = f => (contract === 'no' ? 1 - Number(f.yes_price_dollars) : Number(f.yes_price_dollars));
   const sum = (k) => r6(fills.reduce((a, f) => a + Number(f[k]), 0));
   const count = sum('count_fp');
-  const revenue = r6(fills.reduce((a, f) => a + (side === 'buy' ? -1 : 1) * Number(f.yes_price_dollars) * Number(f.count_fp), 0));
+  const revenue = r6(fills.reduce((a, f) => a + (side === 'buy' ? -1 : 1) * own(f) * Number(f.count_fp), 0));
   const feeCost = sum('fee_cost');
-  const model = r6(fills.reduce((a, f) => a + modelFee(Number(f.count_fp), Number(f.yes_price_dollars)), 0));
+  const model = r6(fills.reduce((a, f) => a + modelFee(Number(f.count_fp), own(f)), 0));
   const balanceDelta = r6(balanceAfter - balanceBefore);
   const impliedNetFee = r6(revenue - balanceDelta);
   return { count, revenue, feeCost, model, balanceDelta, impliedNetFee,
@@ -125,9 +129,9 @@ async function pollBalance(creds, before, t0) {
   return { balance: latest, changedMs: changedAt };
 }
 
-async function runOrder({ creds, ticker, side, price, reduceOnly, sock, log }) {
+async function runOrder({ creds, ticker, side, price, reduceOnly, sock, log, contract = 'yes' }) {
   const before = await readBalance(creds);
-  const body = { ticker, client_order_id: crypto.randomUUID(), side: side === 'buy' ? 'bid' : 'ask', count: '1.00', price: price.toFixed(4),
+  const body = { ticker, client_order_id: crypto.randomUUID(), side: bookFor(contract, side), count: '1.00', price: price.toFixed(4),
     time_in_force: 'immediate_or_cancel', self_trade_prevention_type: 'taker_at_cross' };
   if (reduceOnly) body.reduce_only = true;
   const t0 = Date.now(); let resp;
@@ -138,7 +142,8 @@ async function runOrder({ creds, ticker, side, price, reduceOnly, sock, log }) {
   const f = await pollFills(creds, resp.order_id, t0);
   const b = await pollBalance(creds, before, t0);
   const ws = sock?.seen.get(resp.order_id);
-  const rec = f.fills.length ? reconcile({ side, fills: f.fills, balanceBefore: before.dollars, balanceAfter: b.balance.dollars }) : null;
+  const rec = f.fills.length ? reconcile({ side, contract, fills: f.fills, balanceBefore: before.dollars, balanceAfter: b.balance.dollars }) : null;
+  if (f.fills[0]) log(`  fill record: side ${f.fills[0].side ?? '-'}, action ${f.fills[0].action ?? '-'}, yes price ${f.fills[0].yes_price_dollars}, no price ${f.fills[0].no_price_dollars ?? '-'}, is_taker ${f.fills[0].is_taker ?? '-'}`);
   log(`  REST fill first visible after ${f.firstVisibleMs ?? 'never (30s)'}ms; fills seen ${f.fills.length}`);
   log(`  websocket fill message: ${sock ? (ws ? `arrived ${ws[0].at - t0}ms after send, fee_cost ${ws[0].fee_cost}` : 'none seen') : 'not measured'}`);
   log(`  balance changed after ${b.changedMs ?? 'never (30s)'}ms (before ${before.dollars}, after ${b.balance.dollars})`);
@@ -151,10 +156,12 @@ async function runOrder({ creds, ticker, side, price, reduceOnly, sock, log }) {
 
 async function main(argv) {
   const confirm = argv.includes('--confirm-demo');
+  const si = argv.indexOf('--side'); const contract = si >= 0 ? argv[si + 1] : 'yes';
+  if (!['yes', 'no'].includes(contract)) throw new Error('--side must be yes or no. Nothing was sent.');
   const ci = argv.indexOf('--cycles'); const cycles = Math.min(MAX_CYCLES, Math.max(1, ci >= 0 ? parseInt(argv[ci + 1], 10) || 1 : 2));
   const lines = []; const log = s => { lines.push(s); console.log(s); };
   const creds = loadCreds();
-  log(`DEMO FILL MEASUREMENT ${new Date().toISOString()} host=${HOST} cycles=${cycles} orders=${confirm ? 'ENABLED' : 'dry run (add --confirm-demo to place Demo orders)'}`);
+  log(`DEMO FILL MEASUREMENT ${new Date().toISOString()} host=${HOST} cycles=${cycles} contract=${contract.toUpperCase()} orders=${confirm ? 'ENABLED' : 'dry run (add --confirm-demo to place Demo orders)'}`);
   const bal = await readBalance(creds); log(`Demo balance ${bal.dollars}`);
   const pick = await findMarket(creds);
   if (!pick) { log('No open Demo market with a bid and ask between $0.20 and $0.80 and a spread of 3 cents or less and at least 4 minutes left before close. Skipped; nothing assumed.'); return save(lines); }
@@ -168,13 +175,16 @@ async function main(argv) {
     const ask = Number(m.yes_ask_dollars), bid = Number(m.yes_bid_dollars);
     if (Date.parse(m.close_time) - Date.now() < 120000) { log('Market is about to close. Stopped; nothing assumed.'); break; }
     if (!(ask >= 0.2 && ask <= 0.8 && ask - bid <= 0.03)) { log('Quote moved outside the safe range. Stopped; nothing assumed.'); break; }
-    const buy = await runOrder({ creds, ticker: pick.t, side: 'buy', price: ask, reduceOnly: false, sock, log });
+    const buyYesPrice = contract === 'no' ? bid : ask; // NO buy: willing to pay NO ask = 1 - YES bid
+    if (contract === 'no') log(`NO ask ${(1 - bid).toFixed(4)}, YES price sent ${buyYesPrice.toFixed(4)}`);
+    const buy = await runOrder({ creds, ticker: pick.t, side: 'buy', price: buyYesPrice, reduceOnly: false, sock, log, contract });
     results.push(buy); if (!buy.ok) break;
     await sleep(1500);
     const m2 = (await call(creds, 'GET', '/markets/' + encodeURIComponent(pick.t))).market || {};
-    const bid2 = Number(m2.yes_bid_dollars);
-    if (!(bid2 > 0)) { log('No bid to sell into. 1 contract left open in Demo. Stopped.'); break; }
-    const sell = await runOrder({ creds, ticker: pick.t, side: 'sell', price: bid2, reduceOnly: true, sock, log });
+    const bid2 = Number(m2.yes_bid_dollars), ask2 = Number(m2.yes_ask_dollars);
+    const sellYesPrice = contract === 'no' ? ask2 : bid2; // NO sell: NO bid = 1 - YES ask
+    if (!(sellYesPrice > 0 && sellYesPrice < 1)) { log('No bid to sell into. 1 contract left open in Demo. Stopped.'); break; }
+    const sell = await runOrder({ creds, ticker: pick.t, side: 'sell', price: sellYesPrice, reduceOnly: true, sock, log, contract });
     results.push(sell); if (!sell.ok) { log('Sell did not fill. 1 Demo contract may remain open. Stopped; not retried.'); break; }
     await sleep(1500);
   }
@@ -190,4 +200,4 @@ async function main(argv) {
 function save(lines) { const f = `/tmp/demo-fill-measure-${Date.now()}.txt`; fs.writeFileSync(f, lines.join('\n') + '\n'); console.log(`Saved ${f}`); }
 
 if (require.main === module) main(process.argv.slice(2)).catch(e => { console.error('Stopped: ' + e.message); process.exit(1); });
-module.exports = { modelFee, pickMarket, reconcile, loadCreds, ceil6, floor4, HOST };
+module.exports = { bookFor, modelFee, pickMarket, reconcile, loadCreds, ceil6, floor4, HOST };
