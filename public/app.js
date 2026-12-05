@@ -794,6 +794,11 @@
     }
     $('keyStatus').textContent = state.hasKey ? `Key ${state.keyIdHint} saved for ${state.keyEnv}.` : 'No key saved. Demo and Live require a verified key.';
     $('armArea').hidden = s.mode === 'paper';
+    $('trialArea').hidden = s.mode !== 'live';
+    { const lt = state.liveTrial, on = !!(lt && lt.on);
+      $('trialStatus').textContent = !on ? 'Live trial is off. Arming now would use the regular Live rules, not the capped trial.'
+        : lt.halt ? `Live trial HALTED: ${lt.halt}` : 'Live trial is on: 69¢ ceiling, up to 15 contracts, $10 per trade, immediate-or-cancel orders, $50 day-loss limit.';
+      $('trialOn').hidden = on; $('trialOff').hidden = !on; $('trialOff').disabled = !!state.running; $('trialOff').title = state.running ? 'Stop the bot first.' : ''; }
     $('armStatus').textContent = state.armedLive ? `${s.mode.toUpperCase()} trading is armed for this runtime.` : 'Trading is not armed.';
     $('armTrading').disabled = state.coinReviewed===false || state.running || !state.hasKey || state.keyEnv !== s.mode || state.armedLive;
     $('armTrading').textContent = `Arm ${viewedCoin==='BTC'?'':viewedCoin+' '}${s.mode} trading`;
@@ -1554,9 +1559,20 @@
   $('armTrading').onclick = async () => {
     try {
       if (!await confirmAction('Arm ' + state.settings.mode + ' trading?',
-        'Enables order placement in this runtime. Live uses real money. Starting the bot and each manual order still require confirmation. Stop or restart disarms trading.','Arm trading')) return;
+        (state.settings.mode === 'live' && !(state.liveTrial && state.liveTrial.on) ? 'WARNING: the Live trial is OFF, so the regular Live rules apply, not the capped trial. ' : '') + 'Enables order placement in this runtime. Live uses real money. Starting the bot and each manual order still require confirmation. Stop or restart disarms trading.','Arm trading')) return;
       await perform(() => api('/api/arm',{confirm:'ARM TRADING'})); feedback('settingsFeedback','Trading armed for this runtime.','success');
     } catch(err) { feedback('settingsFeedback',err.message,'error'); }
+  };
+  $('trialOn').onclick = async () => {
+    try {
+      if (!await confirmAction('Turn the Live trial on?',
+        'Uses real money with the capped trial rules. The bot must be stopped and disarmed, the Crowd Momentum +$1.50 profile loaded, the day-loss cap on at $50 or less, and no open position. A restart turns it off again.','Turn trial on')) return;
+      await perform(() => api('/api/live-trial',{confirm:'LIVE TRIAL 1 CONTRACT'})); feedback('settingsFeedback','Live trial is on. Arm and start when ready.','success');
+    } catch(err) { feedback('settingsFeedback',err.message,'error'); }
+  };
+  $('trialOff').onclick = async () => {
+    try { await perform(() => api('/api/live-trial',{enabled:false})); feedback('settingsFeedback','Live trial is off.','success'); }
+    catch(err) { feedback('settingsFeedback',err.message,'error'); }
   };
   $('resetPaper').onclick = async () => {
     try {
