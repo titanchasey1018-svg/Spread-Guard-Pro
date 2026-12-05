@@ -84,6 +84,13 @@ const BASES = {
   live: 'https://api.elections.kalshi.com',
   demo: 'https://demo-api.kalshi.co',
 };
+// v310: public, read-only order book read (no credentials). Used only to log what the real book looked like next to a Paper fill.
+async function readPublicBook(ticker){
+  const t0=Date.now();
+  const r=await fetch(BASES.live+'/trade-api/v2/markets/'+encodeURIComponent(ticker)+'/orderbook?depth=10',{method:'GET',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(1500)});
+  if(!r.ok){await r.body?.cancel();throw Object.assign(Error('Book unavailable'),{status:r.status});}
+  return {book:(await r.json()).orderbook_fp,ms:Date.now()-t0};
+}
 const recordPostBail=process.env.NODE_ENV==='test'?null:require('./post-bail-depth').createRecorder({
   readBook:async ticker=>{
     const url=BASES.live+'/trade-api/v2/markets/'+encodeURIComponent(ticker)+'/orderbook?depth=100';
@@ -1101,6 +1108,14 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
       ExitAudit.response(b.open,token,Date.now(),{filled:count});
       if(isNetProfit)netProfitBooks.delete(b);
     }
+    if (process.env.NODE_ENV !== 'test') void (async () => { // v310: log only. What the real book looked like next to this simulated Paper fill.
+      const tk = b.market?.ticker, tSim = Date.now();
+      try {
+        const x = await readPublicBook(tk);
+        ledger(() => TradeLedger.bookRow(b, { when: 'paper-fill', action, ticker: tk, side, fillCents: fill, quotedAskCents: side === 'UP' ? q.upAsk : q.downAsk,
+          quotedBidCents: side === 'UP' ? q.upBid : q.downBid, quoteAgeMs: Number.isFinite(q.ts) ? tSim - q.ts : null, delayMs: x.ms, book: x.book }));
+      } catch (e) { ledger(() => TradeLedger.bookRow(b, { when: 'paper-fill', action, ticker: tk, side, fillCents: fill, error: e.message })); }
+    })();
     persist();
     return { fill_count: count, average_fill_price: (fill / 100).toFixed(s.asset==='BTC'?2:4), _fill: {
       side: side === 'UP' ? 'yes' : 'no', filled: count, px: netPlan?.price??fill/100, fee: netPlan?.fee ?? feeFor(count, fill / 100),
