@@ -35,7 +35,7 @@
   <script src="./net-profit-ui.js?v=256" defer></script>
   <script src="./chart-view.js?v=256" defer></script>
   <script src="./now-chart.js?v=256" defer></script>
-  <script src="contract-chart.js?v=256"></script>
+  <script src="contract-chart.js?v=322"></script>
   <script src="./option-help.js?v=256" defer></script>
   <script src="./safety-engine.js?v=256" defer></script>
   <script src="./following-trail-engine.js?v=256" defer></script>
@@ -129,7 +129,7 @@
         <p class="micro-note">Zoom changes this display only, never orders or rules. Tap a BUY triangle or SOLD diamond to inspect its recorded time and value. Review is limited to the last 15m and advances if older samples expire. Only recorded current-market data is shown; missing older BUY values are not reconstructed. Chart samples restart with the server; saved trade markers remain. Dollar distance is not contract profit.</p>
       </section>
       <section class="panel contract-chart" aria-labelledby="contractChartTitle">
-        <div class="panel-top"><div><h2 id="contractChartTitle">Live contract chart (1¢–99¢)</h2><p class="small muted">Kalshi Bid/Ask spread ribbon · Entry, Break-Even &amp; +$1.50 Net Target</p></div><span id="contractChartBadge" class="tag">WAITING</span></div>
+        <div class="panel-top"><div><h2 id="contractChartTitle">Live contract chart (1¢–99¢)</h2><p class="small muted">Kalshi Bid/Ask spread ribbon · Entry, Break-Even, Target, Barrier floor, Peak &amp; Stop</p></div><span id="contractChartBadge" class="tag">WAITING</span></div>
         <div id="contractChartPlot" style="min-height:175px;"></div>
         <p id="contractChartReadout" class="small muted" role="status">Waiting for live Kalshi contract quotes…</p>
       </section>
