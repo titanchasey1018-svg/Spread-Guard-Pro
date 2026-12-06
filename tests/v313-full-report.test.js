@@ -19,7 +19,7 @@ test('stats: averages and break-even rate', () => {
 test('report groups by exit type and pricing source, skips the phantom row', () => {
   const r = build(rows, book);
   assert.match(r, /ALL\s+n   3 /); assert.ok(!/ phantom$/m.test(r));
-  assert.match(r, /spot-reversal exit\s+n   2/); assert.match(r, /real-book\s+n   1/); assert.match(r, /market\s+n   1/);
+  assert.match(r, /spot-reversal exit\s+n   2/); assert.match(r, /real-book\s+n   1/);
   assert.match(r, /real-book-read-failed 1/); assert.match(r, /largest gap 9c/); assert.match(r, /peak real bid 91/);
   assert.match(build(rows, book, { all: true }), /ALL\s+n   4 /);
   assert.match(build(rows, book, { since: '2026-12-05T11:30:00.000Z' }), /ALL\s+n   1 /);
@@ -30,4 +30,12 @@ test('runs from the command line against files and handles empty input', () => {
   const o = cp.execFileSync(process.execPath, [path.join(__dirname, '../scripts/full-report.js'), '--ledger', l, '--book', b], { encoding: 'utf8' });
   assert.match(o, /BY EXIT TYPE/); assert.match(o, /no book path rows yet/);
   fs.writeFileSync(l, ''); assert.match(build([], []), /ALL\s+n   0/);
+});
+test('v314: order rows keep the quote source, and the report does not call unlabelled sells market', () => {
+  const TL = require('../trade-ledger');
+  assert.equal(TL.orderRow({}, { action: 'sell', quoteSource: 'book' }).quoteSource, 'book');
+  assert.equal(TL.orderRow({}, { action: 'sell', quoteSource: 'market' }).quoteSource, 'market');
+  assert.equal(TL.orderRow({}, { action: 'sell', quoteSource: 'x' }).quoteSource, null);
+  const r = build([C('2026-12-05T11:00:00.000Z', 'yes', 0.6, 0.5, -1.4, 'x'), { type: 'order', mode: 'live', action: 'sell', ts: '2026-12-05T11:00:00.000Z', tradeId: 'id2026-12-05T11:00:00.000Z', bidCents: 50, filled: 14, avgPriceYes: '0.5' }], []);
+  assert.match(r, /unlabelled\s+n   1/);
 });

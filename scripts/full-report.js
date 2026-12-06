@@ -30,7 +30,7 @@ function build(rows, bookRows, opts = {}) {
   for (const c of closed) {
     const side = c.side === 'yes' ? 'UP' : 'DOWN', end = t(c);
     c._sells = sells.filter(o => (c.tradeId && o.tradeId === c.tradeId) || (o.ticker === c.ticker && o.side === side && t(o) <= end + 2000 && t(o) >= end - 90000)).sort((a, z) => t(a) - t(z));
-    c._src = !c._sells.length ? 'settlement' : c._sells.some(o => o.quoteSource === 'book') ? 'real-book' : 'market';
+    c._src = !c._sells.length ? 'settlement' : c._sells.some(o => o.quoteSource === 'book') ? 'real-book' : c._sells.some(o => o.quoteSource === 'market') ? 'market' : 'unlabelled';
     c._entryC = Number(c.entry) * 100;
   }
   const s = stats(closed);
@@ -42,7 +42,7 @@ function build(rows, bookRows, opts = {}) {
   P('BY EXIT TYPE');
   for (const [k, a] of group(closed, r => String(r.how || '?'))) P(line(k, a));
   P('');
-  P('BY EXIT PRICING (real-book = v312 switch was on for that sell)');
+  P('BY EXIT PRICING (real-book = switch on for that sell; unlabelled = sold before orders recorded the source)');
   for (const [k, a] of group(closed, r => r._src)) P(line(k, a));
   P('');
   P('BY APP VERSION (commit at close)');
@@ -54,7 +54,7 @@ function build(rows, bookRows, opts = {}) {
   for (const [k, a] of group(closed, bucket).sort()) P(line(k, a));
   P('');
   P('EXIT QUALITY (sold trades: loss when the exit was decided, then cost of waiting for the fill; negative = lost)');
-  for (const src of ['market', 'real-book']) {
+  for (const src of ['unlabelled', 'market', 'real-book']) {
     const a = closed.filter(c => c._src === src && c._sells.length);
     let dec = 0, wait = 0, n = 0;
     for (const c of a) {

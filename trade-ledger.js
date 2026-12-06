@@ -28,7 +28,7 @@ function orderRow(b, d) {
   return row('order', b, { ticker: b?.market?.ticker || null, tradeId: b?.open?.tradeId || null,
     action: d.action, side: d.side, count: num(d.count), askCents: num(d.askCents), bidCents: num(d.bidCents),
     limit: num(d.limit), clientOrderId: d.clientOrderId || null, orderId: d.orderId || null,
-    filled: num(d.filled), avgPriceYes: num(d.avgPriceYes), ms: num(d.ms), quoteAgeMs: num(d.quoteAgeMs), error: d.error || null });
+    filled: num(d.filled), avgPriceYes: num(d.avgPriceYes), ms: num(d.ms), quoteAgeMs: num(d.quoteAgeMs), quoteSource: d.quoteSource === 'book' || d.quoteSource === 'market' ? d.quoteSource : null, error: d.error || null });
 }
 // Kalshi's own fill records for an order (ids, YES price, count, real fee).
 function fillsRow(b, orderId, fills) {
