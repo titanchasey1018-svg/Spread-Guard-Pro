@@ -50,3 +50,11 @@ test('v325: held-to-expiry trades are set aside, variants are compared with the 
   const d = S.diag(T.find(t => t.c.tradeId === 'w')); assert.ok(d.armed != null && d.pk > 3 && d.longest >= 3, 'the slide stays under the floor long enough');
   const full = S.build(L2, P2, [], { fidelity: true }); assert.match(full, /barrier saw: armed at/);
 });
+
+test('v326: a variant that does not sell before the real-rule replay changes nothing (+$0.00, fired 0, better 0, worse 0)', () => {
+  const rep = S.build(led, paths, []);
+  const row = rep.split('\n').find(l => /fixed lock: sell at \+\$5/.test(l) && /result/.test(l) && /fired/.test(l));
+  assert.match(row, /fired 0; better 0 \(\+\$0\.00\), worse 0 \(-\$0\.00\), winners cut 0/);
+  assert.match(row, /\(\+\$0\.00\)/);
+  assert.equal(typeof S.vary, 'function');
+});

@@ -70,6 +70,13 @@ function outcome(t, mode) { // the variant's result on one trade: its sale if it
   if (!r || (!settled(t) && r.x > t.hold + 1e-9)) return { net: t.pnl, fired: false };
   return { net: r.net, fired: true, x: r.x };
 }
+// v326: a variant counts as changing a trade only if it sells strictly before the real-rule replay would (or the replay never sold);
+// otherwise the trade keeps the real-rule replay result, so a variant that does nothing shows +$0.00 and fired 0.
+function vary(t, mode, baseMode, baseNet) {
+  const o = outcome(t, mode); if (!o.fired) return { net: baseNet, fired: false };
+  const b = outcome(t, baseMode);
+  return !b.fired || o.x < b.x - 1e-9 ? o : { net: baseNet, fired: false };
+}
 function replay(T, opts = {}) {
   const out = ['PART 2: PROFIT FLOOR REPLAY (the bot\'s barrier on each recorded bid path; every variant is compared with the replay of the real rule)'];
   const N = T.filter(t => !settled(t)), E = T.filter(settled);
@@ -79,7 +86,7 @@ function replay(T, opts = {}) {
   out.push('each row: result, and the change against the real-rule replay (the effect of the variant alone)');
   for (const [label, mode] of all.slice(1)) {
     let net = 0, fired = 0, better = 0, worse = 0, gain = 0, cost = 0, cut = 0;
-    N.forEach((t, i) => { const o = outcome(t, mode); net += o.net; if (o.fired) fired++; const d = o.net - base[i]; if (d > 0.005) { better++; gain += d; } else if (d < -0.005) { worse++; cost += -d; if (t.win) cut++; } });
+    N.forEach((t, i) => { const o = vary(t, mode, all[0][1], base[i]); net += o.net; if (o.fired) fired++; const d = o.net - base[i]; if (d > 0.005) { better++; gain += d; } else if (d < -0.005) { worse++; cost += -d; if (t.win) cut++; } });
     out.push(`  ${label.padEnd(54)} result ${$(net).padStart(8)} (${net - baseSum >= 0 ? '+' : ''}${$(net - baseSum)}); fired ${fired}; better ${better} (+${$(gain)}), worse ${worse} (-${$(cost)}), winners cut ${cut}`);
   }
   if (E.length) {
@@ -134,7 +141,7 @@ function build(ledger, paths, books, opts = {}) {
   if (T.length) out.push(...giveback(T), ...replay(T, opts), ...fidelity(T, opts)); else out.push('no recorded paths yet');
   return out.join('\n');
 }
-module.exports = { build, prepare, giveback, replay, fidelity, diag, settled, run, netAt, grid, flat, ladder };
+module.exports = { vary, build, prepare, giveback, replay, fidelity, diag, settled, run, netAt, grid, flat, ladder };
 if (require.main === module) {
   const x = process.argv.slice(2), val = k => { const i = x.indexOf(k); return i >= 0 ? x[i + 1] : null; };
   console.log(build(readJsonl(val('--ledger') || '/var/lib/spread-guard/trades-ledger.jsonl'), readJsonl(val('--paths') || '/var/lib/spread-guard/trade-paths.jsonl'), readJsonl(val('--book') || '/var/lib/spread-guard/book-paths.jsonl'), { all: x.includes('--all'), since: val('--since'), fidelity: x.includes('--fidelity') }));
