@@ -90,6 +90,10 @@ if (require.main === module) {
   const a = process.argv.slice(2), val = k => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : null; };
   console.log(build(readJsonl(val('--ledger') || '/var/lib/spread-guard/trades-ledger.jsonl'), readJsonl(val('--book') || '/var/lib/spread-guard/book-paths.jsonl'),
     { all: a.includes('--all'), since: val('--since'), trades: Number(val('--trades')) || 5, last: Number(val('--last')) || 10 }));
+  if (!a.includes('--no-alltests')) {
+    const AT = require('./all-vs-target');
+    console.log('\n' + AT.build(readJsonl(val('--ledger') || '/var/lib/spread-guard/trades-ledger.jsonl'), readJsonl(val('--paths') || '/var/lib/spread-guard/trade-paths.jsonl'), readJsonl(val('--book') || '/var/lib/spread-guard/book-paths.jsonl'), { all: a.includes('--all'), since: val('--since') }));
+  }
   if (!a.includes('--no-moves')) {
     const MT = require('./move-timing');
     console.log('\n' + MT.build(readJsonl(val('--ledger') || '/var/lib/spread-guard/trades-ledger.jsonl'), readJsonl(val('--paths') || '/var/lib/spread-guard/trade-paths.jsonl'), readJsonl(val('--book') || '/var/lib/spread-guard/book-paths.jsonl'), { all: a.includes('--all'), since: val('--since') }));

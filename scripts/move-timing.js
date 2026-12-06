@@ -66,7 +66,7 @@ function build(ledger, paths, books, opts = {}) {
   if (!rows.length) out.push('no recorded paths yet');
   return out.join('\n');
 }
-module.exports = { build, analyse, seriesFor };
+module.exports = { build, analyse, seriesFor, readJsonl, EXCLUDED, med, avg, f, pct };
 if (require.main === module) {
   const a = process.argv.slice(2), val = k => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : null; };
   console.log(build(readJsonl(val('--ledger') || '/var/lib/spread-guard/trades-ledger.jsonl'), readJsonl(val('--paths') || '/var/lib/spread-guard/trade-paths.jsonl'), readJsonl(val('--book') || '/var/lib/spread-guard/book-paths.jsonl'), { all: a.includes('--all'), since: val('--since') }));
