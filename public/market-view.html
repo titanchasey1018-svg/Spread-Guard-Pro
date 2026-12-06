@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#111715"><title>Market record view</title>
+<style>
+body{margin:0;background:#111715;color:#e6ece8;font:14px/1.4 system-ui,sans-serif;padding:12px}
+a{color:#7dd3a8}h1{font-size:17px;margin:0 0 8px}.row{display:block;width:100%;text-align:left;background:#1a2320;color:inherit;border:1px solid #2a3a34;border-radius:8px;padding:10px;margin:0 0 8px;font:inherit}
+.small{color:#9fb0a7;font-size:12px}.card{background:#1a2320;border:1px solid #2a3a34;border-radius:8px;padding:8px;margin:0 0 10px}
+svg{width:100%;height:auto;touch-action:none;display:block}.bad{color:#f87171}.good{color:#4ade80}
+</style></head><body>
+<h1>Market record view</h1>
+<p class="small">Read-only. Shows each 15-minute market saved because a buy happened. Tap or drag on a chart to read values at that time.</p>
+<div id="list"></div><div id="view"></div>
+<script>
+(function(){
+var H={'x-sg-bot':'local'},$=function(i){return document.getElementById(i)};
+var money=function(v){return v==null?'-':(v<0?'-$':'+$')+Math.abs(v).toFixed(2)};
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function api(p){return fetch(p,{headers:H}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||'Request failed');return j})})}
+function loadList(){api('/api/market-records').then(function(d){var a=d.records||[];
+ if(!a.length){$('list').innerHTML='<p class="small">No saved markets yet. A market is saved only when a buy happens in it and the market has ended.</p>';return}
+ $('list').innerHTML=a.map(function(r,i){return '<button class="row" data-i="'+i+'"><b>'+esc(r.side||'?')+'</b> '+esc(r.ticker)+'<br><span class="small">'+esc((r.ts||'').slice(0,16).replace('T',' '))+' UTC · buy at '+esc(r.buyAtS)+'s · '+r.rows+' rows'+(r.partialStart?' · started partway':'')+(r.truncated?' · truncated':'')+'</span></button>'}).join('');
+ var bs=$('list').querySelectorAll('button');for(var i=0;i<bs.length;i++)bs[i].onclick=(function(r){return function(){open_(r.ticker)}})(a[i]);
+ }).catch(function(e){$('list').innerHTML='<p class="bad">'+esc(e.message)+'</p>'})}
+function open_(t){$('view').innerHTML='<p class="small">Loading...</p>';api('/api/market-records?ticker='+encodeURIComponent(t)).then(show).catch(function(e){$('view').innerHTML='<p class="bad">'+esc(e.message)+'</p>'})}
+function chart(title,rows,series,marks,fmt,hline){
+ var W=360,Ht=190,L=38,R=8,T=10,B=22,xs=rows.map(function(r){return r[0]}),x0=Math.min.apply(null,xs),x1=Math.max.apply(null,xs),vals=[];
+ series.forEach(function(s){rows.forEach(function(r){var v=r[s.i];if(v!=null)vals.push(v)})});if(hline!=null)vals.push(hline.v);
+ if(!vals.length)return '<div class="card"><b>'+esc(title)+'</b><p class="small">No data recorded.</p></div>';
+ var lo=Math.min.apply(null,vals),hi=Math.max.apply(null,vals);if(hi-lo<1){hi+=.5;lo-=.5}var pad=(hi-lo)*.06;lo-=pad;hi+=pad;
+ var X=function(t){return L+(t-x0)/(x1-x0||1)*(W-L-R)},Y=function(v){return T+(hi-v)/(hi-lo)*(Ht-T-B)};
+ var g='';for(var k=0;k<=4;k++){var v=lo+(hi-lo)*k/4;g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="#2a3a34"/><text x="'+(L-3)+'" y="'+(Y(v)+3)+'" fill="#9fb0a7" font-size="9" text-anchor="end">'+fmt(v)+'</text>'}
+ for(var m=0;m<=Math.floor(x1/60);m++){if(m*60>=x0)g+='<text x="'+X(m*60)+'" y="'+(Ht-8)+'" fill="#9fb0a7" font-size="9" text-anchor="middle">'+m+'m</text>'}
+ if(lo<0&&hi>0)g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(0)+'" y2="'+Y(0)+'" stroke="#55655d" stroke-dasharray="3 3"/>';
+ if(hline!=null)g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(hline.v)+'" y2="'+Y(hline.v)+'" stroke="'+hline.c+'" stroke-dasharray="4 3"/><text x="'+(W-R)+'" y="'+(Y(hline.v)-3)+'" fill="'+hline.c+'" font-size="9" text-anchor="end">'+esc(hline.l)+'</text>';
+ series.forEach(function(s){var d='',pen=false;rows.forEach(function(r){var v=r[s.i];if(v==null){pen=false;return}d+=(pen?'L':'M')+X(r[0]).toFixed(1)+' '+Y(v).toFixed(1);pen=true});g+='<path d="'+d+'" fill="none" stroke="'+s.c+'" stroke-width="1.4"/>'});
+ marks.forEach(function(mk){if(mk.t==null||mk.t<x0||mk.t>x1)return;g+='<line x1="'+X(mk.t)+'" x2="'+X(mk.t)+'" y1="'+T+'" y2="'+(Ht-B)+'" stroke="'+mk.c+'" stroke-width="1.5"/><text x="'+(X(mk.t)+3)+'" y="'+(T+9)+'" fill="'+mk.c+'" font-size="10" font-weight="700">'+mk.l+'</text>'});
+ var leg=series.map(function(s){return '<span style="color:'+s.c+'">&#9632; '+esc(s.n)+'</span>'}).join(' &nbsp; ');
+ return '<div class="card"><b>'+esc(title)+'</b><div class="small">'+leg+'</div><svg viewBox="0 0 '+W+' '+Ht+'" data-title="'+esc(title)+'">'+g+'<line class="cur" x1="0" x2="0" y1="'+T+'" y2="'+(Ht-B)+'" stroke="#fff" opacity="0"/></svg><div class="small read">Touch the chart to read it.</div></div>';
+}
+function show(r){
+ var rows=r.rows,c=r.closed||{},up=r.side==='UP',bi=up?4:6,ai=up?5:7,entryC=c.entry!=null?Math.round(Number(c.entry)*1000)/10:null;
+ var marks=[{t:r.buyAtS,c:'#4ade80',l:'BUY'},{t:r.soldAtS,c:'#f87171',l:'SELL'}];
+ var head='<div class="card"><b>'+esc(r.side)+' '+esc(r.ticker)+'</b><br><span class="small">buy at '+esc(r.buyAtS)+'s'+(r.soldAtS!=null?', sold about '+esc(r.soldAtS)+'s ('+esc(c.how||'')+')':', sale time not found')+'<br>result '+(c.pnl!=null?'<span class="'+(c.pnl>0?'good':'bad')+'">'+money(Number(c.pnl))+'</span>':'-')+(entryC!=null?' · bought '+entryC+'c':'')+(c.exit!=null?' · sold '+Math.round(Number(c.exit)*1000)/10+'c':'')+'<br>'+rows.length+' rows'+(r.partialStart?', started partway through the market':'')+(r.truncated?', truncated at the row limit':'')+'. The sale time is the buy time plus the hold time, so it is approximate.</span></div>';
+ $('view').innerHTML=head+
+  chart('BTC gap to target (dollars)',rows,[{i:2,c:'#fbbf24',n:'Coinbase'},{i:3,c:'#60a5fa',n:'Kalshi index'}],marks,function(v){return Math.round(v)},null)+
+  chart('Your contract: bid and ask (cents)',rows,[{i:bi,c:'#4ade80',n:'bid'},{i:ai,c:'#9fb0a7',n:'ask'}],marks,function(v){return Math.round(v)},entryC!=null?{v:entryC,c:'#fbbf24',l:'bought '+entryC+'c'}:null)+
+  chart('Binance 3-second change (dollars)',rows,[{i:8,c:'#c084fc',n:'Binance'}],marks,function(v){return v.toFixed(1)},null);
+ var cards=$('view').querySelectorAll('svg');
+ for(var k=0;k<cards.length;k++)(function(svg){var rd=svg.parentNode.querySelector('.read'),cur=svg.querySelector('.cur');
+  function mv(ev){var p=ev.touches?ev.touches[0]:ev,b=svg.getBoundingClientRect(),fx=(p.clientX-b.left)/b.width*360,xs=rows.map(function(q){return q[0]}),x0=Math.min.apply(null,xs),x1=Math.max.apply(null,xs),t=x0+(fx-38)/(360-38-8)*(x1-x0),best=rows[0];
+   rows.forEach(function(q){if(Math.abs(q[0]-t)<Math.abs(best[0]-t))best=q});cur.setAttribute('x1',38+(best[0]-x0)/(x1-x0||1)*(360-46));cur.setAttribute('x2',38+(best[0]-x0)/(x1-x0||1)*(360-46));cur.setAttribute('opacity','.7');
+   var f=function(v,d){return v==null?'-':v.toFixed(d)};rd.textContent='at '+best[0]+'s ('+Math.floor(best[0]/60)+'m '+Math.round(best[0]%60)+'s) · Coinbase gap '+f(best[2],1)+' · Kalshi gap '+f(best[3],1)+' · '+r.side+' bid '+f(best[bi],0)+' ask '+f(best[ai],0)+' · Binance '+f(best[8],1)}
+  svg.addEventListener('pointerdown',mv);svg.addEventListener('pointermove',function(e){if(e.buttons||e.pointerType==='touch')mv(e)});})(cards[k]);
+ window.scrollTo(0,$('view').offsetTop-8)}
+loadList();
+})();
+</script></body></html>
