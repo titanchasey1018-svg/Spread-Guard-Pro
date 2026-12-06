@@ -41,5 +41,5 @@ test('server and screen wiring', () => {
   assert.match(s, /'contract-stop' \? 'contract stop'/); assert.match(s, /contractStop: b\.liveTrial\.contractStop === true/);
   assert.ok(s.indexOf("LiveTrial.stopOn(b)") < s.indexOf("LiveTrial.dipOn(b) && b.running"), 'stop is checked before the dip exit');
   assert.ok(!/spot-reversal/i.test(s.slice(s.indexOf('Contract stop ('), s.indexOf('Contract stop (') + 260)), 'the stop reason must not match the spot-reversal label');
-  assert.match(a, /stopToggle/); assert.match(a, /contractStop: false/); assert.match(h, /id="stopSize"/); assert.match(h, /app\.js\?v=320/);
+  assert.match(a, /stopToggle/); assert.match(a, /contractStop: false/); assert.match(h, /id="stopSize"/); assert.match(h, /app\.js\?v=\d+/);
 });

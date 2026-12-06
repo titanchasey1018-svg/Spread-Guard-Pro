@@ -51,6 +51,10 @@
         downAsk: Number.isFinite(Number(q.downAsk)) ? Number(q.downAsk) : null,
         upFair: Number.isFinite(fv?.upFair) ? Number(fv.upFair) : null,
         downFair: Number.isFinite(fv?.downFair) ? Number(fv.downFair) : null,
+        // v331: while the real order book is in use, keep the quote the app would have shown, to see the difference
+        upShown: q.source === 'book' && Number.isFinite(Number(q.marketQuote?.upBid)) ? Number(q.marketQuote.upBid) : null,
+        downShown: q.source === 'book' && Number.isFinite(Number(q.marketQuote?.downBid)) ? Number(q.marketQuote.downBid) : null,
+        real: q.source === 'book',
       });
       while (hist.pts.length > MAX_PTS) hist.pts.shift();
     }
@@ -127,9 +131,12 @@
 
     const fairPts = pts.filter(p => Number.isFinite(p[fairKey])).map(p => `${x(p.t).toFixed(1)},${y(p[fairKey]).toFixed(1)}`).join(' ');
     const askPts = pts.filter(p => Number.isFinite(p[askKey])).map(p => `${x(p.t).toFixed(1)},${y(p[askKey]).toFixed(1)}`).join(' ');
+    const shownKey = focusSide === 'UP' ? 'upShown' : 'downShown';
+    const shownPts = pts.filter(p => Number.isFinite(p[shownKey])).map(p => `${x(p.t).toFixed(1)},${y(p[shownKey]).toFixed(1)}`).join(' ');
     const bidPts = pts.filter(p => Number.isFinite(p[bidKey])).map(p => `${x(p.t).toFixed(1)},${y(p[bidKey]).toFixed(1)}`).join(' ');
     if (fairPts) svg += `<polyline fill="none" stroke="#38bdf8" stroke-opacity="0.75" stroke-width="1.4" stroke-dasharray="4 3" points="${fairPts}"/>`;
     if (askPts) svg += `<polyline fill="none" stroke="${lineCol}" stroke-opacity="0.45" stroke-width="1.3" stroke-dasharray="2 3" points="${askPts}"/>`;
+    if (shownPts) svg += `<polyline fill="none" stroke="#94a3b8" stroke-opacity="0.7" stroke-width="1" stroke-dasharray="1 3" points="${shownPts}"/>`;
     if (bidPts) svg += `<polyline fill="none" stroke="${lineCol}" stroke-width="2.2" points="${bidPts}"/>`;
 
     const lastPt = pts.at(-1);
@@ -138,9 +145,22 @@
     }
 
     svg += `</svg>`;
-    plot.innerHTML = svg;
+    // v331: timer bars for the exits that need a held breach. Display only; the server keeps the real timers.
+    let bars = '';
+    if (own) {
+      const bar = (label, ms, need, col) => { const sec = Math.max(0, Number(ms) || 0) / 1000, pct = Math.max(0, Math.min(100, (sec / need) * 100));
+        return `<div style="display:flex;align-items:center;gap:6px;margin-top:3px;font:10px ui-monospace,monospace;color:#94a3b8;"><span style="width:118px;">${label}</span><span style="flex:1;height:6px;border-radius:3px;background:#1e293b;overflow:hidden;"><span style="display:block;height:100%;width:${pct.toFixed(0)}%;background:${pct >= 100 ? '#ef4444' : col};"></span></span><span style="width:62px;text-align:right;">${sec.toFixed(1)} / ${need.toFixed(1)}s</span></div>`; };
+      if (own.cm150Armed) bars += bar('Floor breach', own.cm150BreachMs, 3, '#fb923c');
+      const sr = state.settings?.cm150SpotReversalEnabled !== false && (state.settings?.mode === 'paper' || state.liveTrial?.on);
+      if (sr) bars += bar('Spot reversal', own.cm150SpotMs, 3, '#a78bfa');
+      if (state.liveTrial?.on && state.liveTrial?.contractStop) bars += bar('Contract stop', own.stopState?.since ? Math.max(0, now - own.stopState.since) : 0, 1, '#f87171');
+    }
+    plot.innerHTML = svg + bars;
     const fairNote = Number.isFinite(curFair) ? ` · Fair N(d2) ${curFair.toFixed(1)}¢ (cyan)` : '';
-    readout.textContent = `${focusSide} Bid ${curBid ?? '--'}¢ (solid) · Ask ${curAsk ?? '--'}¢${fairNote}${posNote}`;
+    const age = q.source === 'book' && Number.isFinite(Number(q.bookTs)) ? Math.max(0, (now - Number(q.bookTs)) / 1000) : null;
+    const srcNote = q.source === 'book' ? ` · Bid source: real order book${age != null ? ` (${age.toFixed(1)}s old)` : ''}, grey dots = shown quote`
+      : (own && state.liveTrial?.on && state.liveTrial?.realBook ? ' · Bid source: SHOWN quote, the real book is not in use right now' : ' · Bid source: shown quote');
+    readout.textContent = `${focusSide} Bid ${curBid ?? '--'}¢ (solid) · Ask ${curAsk ?? '--'}¢${fairNote}${posNote}${srcNote}`;
   } catch (_) {} }
   window.ContractChart = { render };
 })();
