@@ -1740,6 +1740,25 @@ function cm150OpenNet(b) {
   if (!Number.isFinite(bid) || bid <= 0) return null;
   return ((bid / 100) - Number(o.avg || 0)) * o.count - Number(o.fee || 0) - feeFor(o.count, bid / 100);
 }
+// v328 display-only helpers for the Crowd Momentum rule matrix. Nothing here is used in a decision.
+function cm150FloorBid(b, floor) { // highest bid (cents) where net is at or below the floor, same fee formula as cm150OpenNet
+  const o = b.open; if (!o || !(o.count > 0) || !Number.isFinite(floor)) return null;
+  let hit = null;
+  for (let c = 1; c <= 99; c++) { const net = ((c / 100) - Number(o.avg || 0)) * o.count - Number(o.fee || 0) - feeFor(o.count, c / 100); if (net <= floor + 1e-9) hit = c; }
+  return hit;
+}
+function cm150SpotGapText(b, m) {
+  const o = b.open; if (!o || !(o.count > 0) || !m || !Number.isFinite(Number(m.nowDiff))) return '';
+  const g = Number(m.nowDiff), against = o.side === 'yes' ? -g : g;
+  return `, spot ${g >= 0 ? '+' : '-'}$${Math.abs(g).toFixed(0)} vs target (${against > 10 ? `$${(against - 10).toFixed(0)} past` : `$${(10 - against).toFixed(0)} short of`} the $10 limit)`;
+}
+function cm150ContractStopText(b) {
+  const o = b.open; if (!o || !(o.count > 0)) return '--';
+  if (!LiveTrial.stopOn(b)) return 'OFF';
+  const size = Number(b.liveTrial?.stopSize) || 10, entry = Number(o.avg) * 100, limit = entry - size;
+  const bid = Number(o.side === 'yes' ? b.quote?.upBid : b.quote?.downBid), since = o.stopState?.since;
+  return `ON · sells at ${Math.round(limit * 10) / 10}c or less (bought ${Math.round(entry * 10) / 10}c, size ${size}c)${Number.isFinite(bid) ? `, bid ${bid}c` : ''}${since ? `, below for ${((Date.now() - since) / 1000).toFixed(1)}s of 1.0s` : ''}`;
+}
 function evaluateCm150Matrix(b, m, sr) {
   const cs = (b.market && m?.ready) ? computeCrowdSentiment(b, m) : (b.crowdSentiment || {});
   const now = Date.now(), q = b.quote || {};
@@ -1756,10 +1775,12 @@ function evaluateCm150Matrix(b, m, sr) {
     const usd = v => (Number.isFinite(v) ? `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}` : '--');
     exitChecks = [
       { label: 'Net now / peak', pass: true, val: `${usd(net)} / ${usd(pk)}` },
-      { label: 'Barrier +$1.50 armed (needs +$1.50 peak)', pass: !!o.cm150Armed, val: o.cm150Armed ? `ARMED · floor ${usd(Number(o.cm150Barrier))} (follows peak)` : 'not yet' },
+      { label: 'Barrier +$1.50 armed (needs +$1.50 peak)', pass: !!o.cm150Armed, val: o.cm150Armed ? `ARMED · floor ${usd(Number(o.cm150Barrier))}${cm150FloorBid(b, Number(o.cm150Barrier)) != null ? ` = sells at ${cm150FloorBid(b, Number(o.cm150Barrier))}c or less` : ''} (follows peak)` : 'not yet' },
       { label: 'Break-even lock', pass: true, val: b.settings?.cm150BreakEvenEnabled === true ? (o.cm150BeArmed ? `ARMED · near zero ${sec(o.cm150BeMs)} of 2.0s` : 'not yet') : 'OFF (hold test)' },
       { label: 'Stop -$1.25 (3.0s)', pass: true, val: b.settings?.cm150StopEnabled === true ? `at stop ${sec(o.cm150StopMs)} of 3.0s` : 'OFF (hold test)' },
-      { label: 'Spot reversal ($10, 3.0s)', pass: true, val: ((b.settings?.mode === 'paper' || LiveTrial.active(b)) && b.settings?.cm150SpotReversalEnabled !== false) ? `ON (${b.settings?.mode === 'paper' ? 'Paper test' : 'Live trial'}) ${sec(o.cm150SpotMs)} of 3.0s` : 'OFF' }
+      { label: 'Spot reversal ($10, 3.0s)', pass: true, val: (((b.settings?.mode === 'paper' || LiveTrial.active(b)) && b.settings?.cm150SpotReversalEnabled !== false) ? `ON (${b.settings?.mode === 'paper' ? 'Paper test' : 'Live trial'}) ${sec(o.cm150SpotMs)} of 3.0s` : 'OFF' ) + cm150SpotGapText(b, m) },
+      { label: 'Fast drop (net <= $0.75, or -$0.50 in 1.2s from peak)', pass: true, val: b.settings?.cm150FastDropEnabled !== false ? 'ON' : 'OFF' },
+      { label: 'Contract stop (real bid, 1.0s)', pass: true, val: cm150ContractStopText(b) }
     ];
   }
   return { profile: 'Crowd Momentum +$1.50', rules: sr, up: Cm150.sideChecks('UP', p), down: Cm150.sideChecks('DOWN', p), exitChecks };
@@ -3968,4 +3989,4 @@ if (require.main === module) {
   }
   server.listen(PORT, process.env.SPREAD_GUARD_HOST || '0.0.0.0', () => console.log('Spread Guard server on :' + PORT));
 }
-module.exports = { server, getBot, getCoinBot, hasSession, step, publicState, placeOrder, sellWithRetry, ledgerBuy, ledgerSell, candleMark, DEFAULT_SETTINGS, feed, indexFeed, contractVolume,sellContractVolume,connections,volatilityCandles,observationCandles };
+module.exports = { evaluateCm150Matrix, cm150FloorBid, cm150SpotGapText, server, getBot, getCoinBot, hasSession, step, publicState, placeOrder, sellWithRetry, ledgerBuy, ledgerSell, candleMark, DEFAULT_SETTINGS, feed, indexFeed, contractVolume,sellContractVolume,connections,volatilityCandles,observationCandles };
