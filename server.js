@@ -444,6 +444,12 @@ function annotateVolatilityEntry(b){
     ].filter(Boolean);
     if (parts.length) addLog(b, 'Entry ' + sideLbl + ' context: ' + parts.join(' · ') + '.', 'good');
   } catch {}
+  try { // v334 record only: how much BTC moved just before the buy, and the Kalshi spread at the buy
+    const ev = marketFeed(b).entryVol ? marketFeed(b).entryVol(Date.now()) : null;
+    const ub = Number(b.quote?.upBid), db = Number(b.quote?.downBid);
+    const ik = Number.isFinite(ub) && Number.isFinite(db) && ub > 0 && db > 0 ? Math.round((100 - ub - db) * 10) / 10 : null;
+    if (ev || ik !== null) b.open.entryVol = { ...(ev || {}), impliedSpreadC: ik };
+  } catch {}
   observeVolatility(b,at);
   const {switches,chop,atr,timeLeftSeconds}=volatilitySnapshot(b,at);
   if(chop){
@@ -542,6 +548,7 @@ function ledgerSell(b, f, how, observePostBail=recordPostBail) {
     ...(o.entryTally?{entryTally:o.entryTally}:{}),
     ...(o.entryPrices?{entryPrices:o.entryPrices}:{}),
     ...(o.entryFlow?{entryFlow:o.entryFlow}:{}),
+    ...(o.entryVol?{entryVol:o.entryVol}:{}),
     ...(PathRec.compact(o)?{path:PathRec.compact(o)}:{}),
     ...(exitPricesNow?{exitPrices:exitPricesNow}:{}),
     ...(o.entryNowChop?{entryNowChop:o.entryNowChop}:{}),
@@ -591,6 +598,7 @@ async function settleLedger(b) {
         ...(it.entryTally?{entryTally:it.entryTally}:{}),
         ...(it.entryPrices?{entryPrices:it.entryPrices}:{}),
         ...(it.entryFlow?{entryFlow:it.entryFlow}:{}),
+        ...(it.entryVol?{entryVol:it.entryVol}:{}),
         ...(PathRec.compact(it)?{path:PathRec.compact(it)}:{}),
         ...(it.entryNowChop?{entryNowChop:it.entryNowChop}:{}),
         ...(it.entryVolatility?{entryVolatility:it.entryVolatility}:{}),
@@ -695,6 +703,12 @@ function newBot(id,asset='BTC',root=null) {
     BookRec.start({ wsWant: (x, tk) => { try { if (envOf(x) === 'live') wsBook.want(readCreds(x), tk); } catch {} }, wsRead: (x, tk) => { try { return wsBook.read(tk); } catch { return null; } }, spotOf: x => { try { const m = marketFeed(x).snapshot(x.market?.strike, x.quote?.ts); return m && m.ready === true ? m.nowDiff : null; } catch { return null; } }, allOf: x => { try { const m = marketFeed(x).snapshot(x.market?.strike, x.quote?.ts); return m && m.ready === true ? m.targetDiff : null; } catch { return null; } }, bots: () => (typeof bots !== 'undefined' ? bots : {}), active: x => LiveTrial.active(x), version: TradeLedger.readVersion(),
       readBook: async (x, tk) => (await kalshi(envOf(x), 'GET', `/markets/${encodeURIComponent(tk)}/orderbook?depth=10`, { creds: readCreds(x) }))?.orderbook_fp,
       write: row => appendBookPath(row) }); }
+  if (process.env.NODE_ENV !== 'test' && !global._sgMktRecHooked) { global._sgMktRecHooked = true; // v335: read-only whole-market record, kept only when a buy happens in the market
+    const MktRec = require('./market-recorder');
+    const appendMkt = TradeLedger.createLedger({ target: MktRec.FILE, testName: 'market-records.test.jsonl' }), appendMktSum = TradeLedger.createLedger({ target: MktRec.SUM_FILE, testName: 'market-summaries.test.jsonl' });
+    MktRec.start({ bots: () => bots, version: TradeLedger.readVersion(), write: r => appendMkt(r), writeSummary: r => appendMktSum(r), sampleOf: x => {
+      const m = marketFeed(x).snapshot(x.market?.strike, x.quote?.ts), k = typeof indexFeed !== 'undefined' ? indexFeed.snapshot(x) : null, q = x.quote?.marketQuote || x.quote || {};
+      return { spot: m?.coinbase, nowGap: m && m.ready === true ? m.nowDiff : null, kalshiGap: k && k.fresh ? k.nowDiff : null, upBid: q.upBid, upAsk: q.upAsk, downBid: q.downBid, downAsk: q.downAsk, binance: m?.binanceVel3s }; } }); }
   return b;
 }
 function getBot(id) { return Object.hasOwn(bots,id) ? bots[id] : newBot(id); }

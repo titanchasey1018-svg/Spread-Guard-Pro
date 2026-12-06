@@ -2,6 +2,7 @@
 const WebSocket = require('ws');
 const {LiveCandleFeed}=require('./live-candle-feed');
 const {assets}=require('./assets-config');
+const EntryVol=require('./entry-volatility');
 function createMarketFeed(asset='BTC',Socket=WebSocket){
 if(!Object.hasOwn(assets,asset))throw Error('Unknown feed asset');
 const candleFeed=new LiveCandleFeed(asset);
@@ -13,13 +14,14 @@ let started = false;
 let latestObi = null;
 const takerTrades = [];
 const binanceTicks = [];
+const cbTicks = [];
 function tick(name, raw, sourceTime, tradeId) {
   const price = Number(raw);
   if (!Number.isFinite(price) || price <= 0) return;
   // A delayed historical trade must not be treated as a fresh price.
   if (sourceTime && Math.abs(Date.now() - sourceTime) > STALE_MS) return;
   venues[name] = { name, price, at: Date.now(), connected: true };
-  if(name==='Coinbase')candleFeed.observe(price,sourceTime,Date.now(),tradeId);
+  if(name==='Coinbase'){candleFeed.observe(price,sourceTime,Date.now(),tradeId);EntryVol.push(cbTicks,Date.now(),price);} // v334 record only
 }
 function connect(name, url, subscribe, parse) {
   let attempt = 0;
@@ -119,6 +121,6 @@ function snapshot(strike, quoteTs, now = Date.now()) {
     strike: hasTarget ? strike : null, timestamp: now, staleMs: STALE_MS,
     method: 'Equal-weight mean of fresh last-trade prices, USD pairs only; includes Coinbase.' };
 }
-return { start, snapshot, candleFeed };
+return { start, snapshot, candleFeed, entryVol: (now = Date.now()) => EntryVol.summarize(cbTicks, now) };
 }
 module.exports = {...createMarketFeed(),createMarketFeed};
