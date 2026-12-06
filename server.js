@@ -706,7 +706,8 @@ function newBot(id,asset='BTC',root=null) {
   if (process.env.NODE_ENV !== 'test' && !global._sgMktRecHooked) { global._sgMktRecHooked = true; // v335: read-only whole-market record, kept only when a buy happens in the market
     const MktRec = require('./market-recorder');
     const appendMkt = TradeLedger.createLedger({ target: MktRec.FILE, testName: 'market-records.test.jsonl' }), appendMktSum = TradeLedger.createLedger({ target: MktRec.SUM_FILE, testName: 'market-summaries.test.jsonl' });
-    MktRec.start({ bots: () => bots, version: TradeLedger.readVersion(), write: r => appendMkt(r), writeSummary: r => appendMktSum(r), sampleOf: x => {
+    const appendNoBuy = TradeLedger.createLedger({ target: MktRec.NOBUY_FILE, testName: 'nobuy-records.test.jsonl' }); // v338
+    MktRec.start({ bots: () => bots, version: TradeLedger.readVersion(), write: r => appendMkt(r), writeSummary: r => appendMktSum(r), writeNoBuy: r => appendNoBuy(r), noBuyRoom: () => { try { return require('fs').statSync(MktRec.NOBUY_FILE).size < MktRec.NOBUY_MAX_BYTES; } catch { return true; } }, sampleOf: x => {
       const m = marketFeed(x).snapshot(x.market?.strike, x.quote?.ts), k = typeof indexFeed !== 'undefined' ? indexFeed.snapshot(x) : null, q = x.quote?.marketQuote || x.quote || {};
       return { spot: m?.coinbase, nowGap: m && m.ready === true ? m.nowDiff : null, kalshiGap: k && k.fresh ? k.nowDiff : null, upBid: q.upBid, upAsk: q.upAsk, downBid: q.downBid, downAsk: q.downAsk, binance: m?.binanceVel3s }; } }); }
   return b;
