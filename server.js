@@ -3522,6 +3522,15 @@ const server = http.createServer(async (req, res) => {
       if (url.searchParams.get('format') === 'text') { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(TradeReplay.text(rep) + '\n'); }
       return send(res, 200, rep);
     }
+    // v336 read-only: whole-market records saved by v335. /api/market-records lists them; ?ticker=... returns one with its rows.
+    if (url.pathname === '/api/market-records' && req.method === 'GET') {
+      try {
+        const MR = require('./market-recorder'), V = require('./market-record-view'), tk = url.searchParams.get('ticker');
+        if (!tk) return send(res, 200, { records: V.list(MR.FILE) });
+        if (tk.length > 80) return send(res, 400, { error: 'Bad ticker.' });
+        const r = V.get(MR.FILE, TradeLedger.FILE, tk); return r ? send(res, 200, r) : send(res, 404, { error: 'No saved record for that market.' });
+      } catch { return send(res, 500, { error: 'Could not read the market records.' }); }
+    }
     if (url.pathname === '/api/exit-audit' && req.method === 'GET') {
       const tradeId=url.searchParams.get('tradeId');
       if(!tradeId||tradeId.length>200)return send(res,400,{error:'A valid tradeId is required.'});
