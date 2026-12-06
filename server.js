@@ -691,7 +691,7 @@ function newBot(id,asset='BTC',root=null) {
   if (process.env.NODE_ENV!=='test'&&!global._sgWsWakeHooked) { global._sgWsWakeHooked = true; setInterval(() => { if (typeof bots !== 'undefined') for (const x of Object.values(bots || {})) { if (x && x.running && !x.busy && (x.phase === 'MONITOR_ENTRY' || x.phase === 'MONITOR_EXIT')) wakeLoop(x); } }, 60); }
   if (process.env.NODE_ENV!=='test'&&!global._sgBookRecHooked) { global._sgBookRecHooked = true; // v311
     const appendBookPath = TradeLedger.createLedger({ target: BookRec.FILE, testName: 'book-paths.test.jsonl' });
-    BookRec.start({ spotOf: x => { try { const m = marketFeed(x).snapshot(x.market?.strike, x.quote?.ts); return m && m.ready === true ? m.nowDiff : null; } catch { return null; } }, bots: () => (typeof bots !== 'undefined' ? bots : {}), active: x => LiveTrial.active(x), version: TradeLedger.readVersion(),
+    BookRec.start({ spotOf: x => { try { const m = marketFeed(x).snapshot(x.market?.strike, x.quote?.ts); return m && m.ready === true ? m.nowDiff : null; } catch { return null; } }, allOf: x => { try { const m = marketFeed(x).snapshot(x.market?.strike, x.quote?.ts); return m && m.ready === true ? m.targetDiff : null; } catch { return null; } }, bots: () => (typeof bots !== 'undefined' ? bots : {}), active: x => LiveTrial.active(x), version: TradeLedger.readVersion(),
       readBook: async (x, tk) => (await kalshi(envOf(x), 'GET', `/markets/${encodeURIComponent(tk)}/orderbook?depth=10`, { creds: readCreds(x) }))?.orderbook_fp,
       write: row => appendBookPath(row) }); }
   return b;

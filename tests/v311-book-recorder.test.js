@@ -17,8 +17,8 @@ test('records one row per read while a trial position is open, never overlaps, i
   release(); await new Promise(r => setTimeout(r, 10));
   assert.equal(rows.length, 1); assert.equal(rows[0].realBid, 52); assert.equal(rows[0].shownBid, 57); assert.equal(rows[0].spot, 12.5); assert.equal(rows[0].side, 'DOWN'); assert.ok(rows[0].t >= 4.9);
   on = false; rec.tick(); assert.equal(reads, 1, 'trial off: no read');
-  on = true; b.open = null; rec.tick(); assert.equal(reads, 1, 'no position: no read');
-  b.open = open; b.market = { ticker: 'OTHER' }; rec.tick(); assert.equal(reads, 1, 'other market: no read');
+  on = true; b.open = null; rec.tick(); assert.equal(reads, 2, 'position closed: the v317 after-exit watch reads');
+  b.open = open; b.market = { ticker: 'OTHER' }; rec.tick(); assert.equal(reads, 2, 'other market: no new read');
 });
 test('a failed read is logged as an error row, not thrown', async () => {
   const rows = []; const open = { tradeId: 't', ticker: 'T', side: 'yes', startedAt: Date.now() };
