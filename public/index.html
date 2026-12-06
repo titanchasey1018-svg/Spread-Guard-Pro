@@ -49,7 +49,7 @@
   <script src="./candle-reversal-ui.js?v=256" defer></script>
   <script src="./line-trail-engine.js?v=256" defer></script>
   <script src="./line-trail-ui.js?v=256" defer></script>
-  <script src="./app.js?v=312" defer></script>
+  <script src="./app.js?v=320" defer></script>
   <script src="./compact-navigation.js?v=256" defer></script>
 </head>
 <body>
@@ -727,6 +727,9 @@
           <label>Dip exit starts once the real bid reaches (cents)<input id="dipMinBid" type="number" min="80" max="98" step="1" value="90" inputmode="numeric"></label>
           <label>Sell when it falls this many cents from its peak<input id="dipDrop" type="number" min="2" max="15" step="1" value="4" inputmode="numeric"></label>
           <button id="dipSave" class="button secondary full">Save dip numbers</button>
+          <button id="stopToggle" class="button secondary full">Turn contract stop on</button>
+          <label>Sell when the real bid stays this many cents below your buy price<input id="stopSize" type="number" min="6" max="15" step="1" value="10" inputmode="numeric"></label>
+          <button id="stopSave" class="button secondary full">Save stop size</button>
         </div></div>
       <button id="resetPaper" class="text-button">Reset paper cash to $1,000</button>
       <div id="settingsFeedback" class="feedback" role="status"></div>

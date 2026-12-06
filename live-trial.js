@@ -86,18 +86,24 @@ function mismatch({ owned, exchange, recordedCount, recordedSide, heldSide }) {
 
 // ---------- v312 options (in memory with the trial; never persisted) ----------
 const DIP = Object.freeze({ minBid: 90, drop: 4, confirmMs: 1500, minBidRange: [80, 98], dropRange: [2, 15], bookMaxAgeMs: 2000, bookEveryMs: 400 });
+const STOP = Object.freeze({ size: 10, sizeRange: [6, 15], confirmMs: 1000 }); // v320 contract stop
 const realBookOn = b => active(b) && b.liveTrial.realBook === true;
+const stopOn = b => realBookOn(b) && b.liveTrial.contractStop === true;
 const dipOn = b => realBookOn(b) && b.liveTrial.dipExit === true;
 // Validate an options request. Returns { error } or { options }.
 function parseOptions(body, cur = {}) {
-  const o = { realBook: cur.realBook === true, dipExit: cur.dipExit === true, dipMinBid: Number(cur.dipMinBid) || DIP.minBid, dipDrop: Number(cur.dipDrop) || DIP.drop };
+  const o = { realBook: cur.realBook === true, dipExit: cur.dipExit === true, dipMinBid: Number(cur.dipMinBid) || DIP.minBid, dipDrop: Number(cur.dipDrop) || DIP.drop, contractStop: cur.contractStop === true, stopSize: Number(cur.stopSize) || STOP.size };
   if (body.realBook !== undefined) o.realBook = body.realBook === true;
   if (body.dipExit !== undefined) o.dipExit = body.dipExit === true;
   if (body.dipMinBid !== undefined) o.dipMinBid = Number(body.dipMinBid);
   if (body.dipDrop !== undefined) o.dipDrop = Number(body.dipDrop);
+  if (body.contractStop !== undefined) o.contractStop = body.contractStop === true;
+  if (body.stopSize !== undefined) o.stopSize = Number(body.stopSize);
   if (!Number.isInteger(o.dipMinBid) || o.dipMinBid < DIP.minBidRange[0] || o.dipMinBid > DIP.minBidRange[1]) return { error: `The dip exit start level must be a whole number from ${DIP.minBidRange[0]} to ${DIP.minBidRange[1]} cents.` };
   if (!Number.isInteger(o.dipDrop) || o.dipDrop < DIP.dropRange[0] || o.dipDrop > DIP.dropRange[1]) return { error: `The dip size must be a whole number from ${DIP.dropRange[0]} to ${DIP.dropRange[1]} cents.` };
+  if (!Number.isInteger(o.stopSize) || o.stopSize < STOP.sizeRange[0] || o.stopSize > STOP.sizeRange[1]) return { error: `The stop size must be a whole number from ${STOP.sizeRange[0]} to ${STOP.sizeRange[1]} cents.` };
   if (o.dipExit && !o.realBook) return { error: 'The dip exit needs real-book exits turned on.' };
+  if (o.contractStop && !o.realBook) return { error: 'The contract stop needs real-book exits turned on.' };
   return { options: o };
 }
 // Own-contract quote from the real order book. Bids are rounded down and asks up, so neither is ever flattering.
@@ -125,4 +131,18 @@ function dipExit(state, bidCents, nowMs, cfg = {}) {
   state.since = null; return { sell: false };
 }
 
-module.exports = { DIP, realBookOn, dipOn, parseOptions, realBookQuote, dipExit, LIMITS, CONFIRM, active, enableBlockers, buyAllowed, dayLossOk, shardCash, capCount, ownPrice, verifyFills, mismatch };
+// v320 contract stop. Sells when the real bid has stayed at or below (entry price - size) cents for confirmMs.
+// state lives on the open trade. Pure; the caller supplies the clock and the entry price in cents.
+function contractStop(state, bidCents, entryCents, nowMs, cfg = {}) {
+  const size = cfg.size ?? STOP.size, confirmMs = cfg.confirmMs ?? STOP.confirmMs;
+  if (!state || !Number.isFinite(bidCents) || bidCents <= 0 || !Number.isFinite(entryCents) || entryCents <= 0) return { sell: false };
+  const limit = entryCents - size;
+  if (bidCents <= limit) {
+    state.since = state.since || nowMs;
+    if (nowMs - state.since >= confirmMs) return { sell: true, bid: bidCents, limit, entry: entryCents, seconds: (nowMs - state.since) / 1000 };
+    return { sell: false };
+  }
+  state.since = null; return { sell: false };
+}
+
+module.exports = { STOP, stopOn, contractStop, DIP, realBookOn, dipOn, parseOptions, realBookQuote, dipExit, LIMITS, CONFIRM, active, enableBlockers, buyAllowed, dayLossOk, shardCash, capCount, ownPrice, verifyFills, mismatch };
