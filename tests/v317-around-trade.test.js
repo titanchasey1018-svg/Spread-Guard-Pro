@@ -51,5 +51,5 @@ test('around-trade report shows bids before and after one trade', () => {
     { type: 'bookpath', tradeId: 'a', side: 'UP', t: 20, realBid: 52 }, { type: 'bookpost', tradeId: 'a', side: 'UP', t: 1, realBid: 50, realAsk: 52, spot: 10, all: 12 }, { type: 'bookpost', tradeId: 'a', side: 'UP', t: 31, realBid: 58, realAsk: 60, spot: 40, all: 42 }];
   fs.writeFileSync(b, rows.map(x => JSON.stringify(x)).join('\n') + '\n'); fs.writeFileSync(l, JSON.stringify({ type: 'closed', mode: 'live', ts: '2026-12-05T12:00:00.000Z', tradeId: 'a', side: 'yes', entry: 0.46, exit: 0.5, pnl: -1 }) + '\n');
   const o = cp.execFileSync(process.execPath, [path.join(__dirname, '../scripts/book-around-report.js'), '--book', b, '--ledger', l], { encoding: 'utf8' });
-  assert.match(o, /before the buy/); assert.match(o, /44/); assert.match(o, /after the exit/); assert.match(o, /\+30s/); assert.match(o, /58/);
+  assert.match(o, /before the buy/); assert.match(o, /-1s 44c \$35/); assert.ok(!/\d\.\d{3}/.test(o.split('\n')[1])); assert.match(o, /after the exit/); assert.match(o, /\+30s/); assert.match(o, /58/);
 });

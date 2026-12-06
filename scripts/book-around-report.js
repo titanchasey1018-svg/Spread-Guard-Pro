@@ -13,7 +13,7 @@ for (const id of ids) {
   const pre = rows.filter(r => r.type === 'bookpre' && r.tradeId === id), post = rows.filter(r => r.type === 'bookpost' && r.tradeId === id);
   const k = side === 'UP' ? 'upBid' : 'downBid', exit = c ? Math.round(Number(c.exit) * 1000) / 10 : null;
   console.log(`trade ${String(id).slice(0, 8)} ${side || '?'}  bought ${c ? Math.round(Number(c.entry) * 1000) / 10 : '-'}c  sold ${exit ?? '-'}c  net $${c ? c.pnl : '-'}`);
-  console.log('  before the buy (seconds, bid, gap All vs target):  ' + ([-10, -7, -5, -3, -1].map(t => { const r = pre.reduce((m, x) => (!m || Math.abs(x.t - t) < Math.abs(m.t - t) ? x : m), null); return r && Math.abs(r.t - t) <= 1.5 ? `${t}s ${r[k] ?? '-'}c ${r.all ?? '-'}` : `${t}s -`; }).join(' | ')));
+  console.log('  before the buy (seconds, bid, gap All vs target):  ' + ([-10, -7, -5, -3, -1].map(t => { const r = pre.reduce((m, x) => (!m || Math.abs(x.t - t) < Math.abs(m.t - t) ? x : m), null); return r && Math.abs(r.t - t) <= 1.5 ? `${t}s ${r[k] ?? '-'}c ${r.all == null ? '-' : '$' + Math.round(r.all)}` : `${t}s -`; }).join(' | ')));
   console.log('  after the exit (seconds, real bid, change from the sell price):  ' + ([5, 10, 20, 30, 45, 60].map(t => { const v = near(post, t, 2, 'realBid'); return v == null ? `+${t}s -` : `+${t}s ${v}c (${exit == null ? '-' : (v - exit >= 0 ? '+' : '') + Math.round((v - exit) * 10) / 10})`; }).join(' | ')));
   const best = post.length ? Math.max(...post.map(r => r.realBid ?? -1)) : null;
   console.log(`  best real bid in the 60s after the exit: ${best == null || best < 0 ? '-' : best + 'c'}  samples before ${pre.length}, after ${post.length}\n`);
