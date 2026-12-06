@@ -703,6 +703,12 @@ function newBot(id,asset='BTC',root=null) {
     BookRec.start({ wsWant: (x, tk) => { try { if (envOf(x) === 'live') wsBook.want(readCreds(x), tk); } catch {} }, wsRead: (x, tk) => { try { return wsBook.read(tk); } catch { return null; } }, spotOf: x => { try { const m = marketFeed(x).snapshot(x.market?.strike, x.quote?.ts); return m && m.ready === true ? m.nowDiff : null; } catch { return null; } }, allOf: x => { try { const m = marketFeed(x).snapshot(x.market?.strike, x.quote?.ts); return m && m.ready === true ? m.targetDiff : null; } catch { return null; } }, bots: () => (typeof bots !== 'undefined' ? bots : {}), active: x => LiveTrial.active(x), version: TradeLedger.readVersion(),
       readBook: async (x, tk) => (await kalshi(envOf(x), 'GET', `/markets/${encodeURIComponent(tk)}/orderbook?depth=10`, { creds: readCreds(x) }))?.orderbook_fp,
       write: row => appendBookPath(row) }); }
+  if (process.env.NODE_ENV !== 'test' && !global._sgMktRecHooked) { global._sgMktRecHooked = true; // v335: read-only whole-market record, kept only when a buy happens in the market
+    const MktRec = require('./market-recorder');
+    const appendMkt = TradeLedger.createLedger({ target: MktRec.FILE, testName: 'market-records.test.jsonl' }), appendMktSum = TradeLedger.createLedger({ target: MktRec.SUM_FILE, testName: 'market-summaries.test.jsonl' });
+    MktRec.start({ bots: () => bots, version: TradeLedger.readVersion(), write: r => appendMkt(r), writeSummary: r => appendMktSum(r), sampleOf: x => {
+      const m = marketFeed(x).snapshot(x.market?.strike, x.quote?.ts), k = typeof indexFeed !== 'undefined' ? indexFeed.snapshot(x) : null, q = x.quote?.marketQuote || x.quote || {};
+      return { spot: m?.coinbase, nowGap: m && m.ready === true ? m.nowDiff : null, kalshiGap: k && k.fresh ? k.nowDiff : null, upBid: q.upBid, upAsk: q.upAsk, downBid: q.downBid, downAsk: q.downAsk, binance: m?.binanceVel3s }; } }); }
   return b;
 }
 function getBot(id) { return Object.hasOwn(bots,id) ? bots[id] : newBot(id); }
