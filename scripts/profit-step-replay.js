@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// v323. Read-only. Usage: node scripts/profit-step-replay.js [--since ISO] [--all] [--ledger F] [--paths F] [--book F]
+// v323. Read-only. Usage: node scripts/profit-step-replay.js [--since ISO] [--all] [--fidelity] [--ledger F] [--paths F] [--book F]
 // Part 1: winner giveback (how much of each winner's peak profit was kept).
 // Part 2: replay of the contract-profit barrier on each trade's recorded bid path, with other floors and step ladders.
 // The replay runs the same rules as the bot's +$1.50 barrier (arms at +$1.50 peak, floor must be breached for 3 s, fast drop of $0.50 within 1.2 s of the peak
@@ -83,13 +83,38 @@ function replay(T, opts = {}) {
   out.push(T.length < 15 ? 'fewer than 15 trades: early, a lead and not a rule' : 'check any variant on a later batch before using it');
   return out;
 }
+// v324: per trade, the real exit against the replay of the bot's real rule, and why they differ.
+function fidelity(T, opts = {}) {
+  const out = ['PART 3: REPLAY FIDELITY (the real 70% rule replayed on each path, against what the bot really did)'];
+  const rows = T.filter(t => t.g.length).map(t => {
+    const r = run(t, { keep: flat(0.70) }), hold = Number.isFinite(t.hold) ? t.hold : null, last = t.g[t.g.length - 1], profitExit = /profit|trail/i.test(t.how);
+    const dx = r && hold != null ? r.x - hold : null;
+    let verdict;
+    if (!r) verdict = profitExit ? 'real profit exit, replay did not fire' : 'neither fired (ok)';
+    else if (hold == null) verdict = 'no hold time';
+    else if (dx > 1e-9) verdict = profitExit ? 'replay fired after the real exit' : 'replay fired after the real exit (ok)';
+    else if (dx >= -3) verdict = profitExit ? 'same (within 3 s)' : 'replay fired within 3 s of a non-profit exit';
+    else verdict = profitExit ? `replay fired ${Math.abs(dx).toFixed(0)} s early` : `replay fired ${Math.abs(dx).toFixed(0)} s before a non-profit exit (bot did not)`;
+    return { t, r, hold, last, verdict, align: last ? Math.abs(last[1] - t.exit) : null, est: last ? netAt(t, t.exit) - t.pnl : null };
+  });
+  const groups = new Map(); for (const x of rows) { const k = x.verdict.replace(/\d+ s/g, 'N s'); (groups.get(k) || groups.set(k, []).get(k)).push(x); }
+  for (const [k, a] of [...groups].sort((p, q) => q[1].length - p[1].length)) out.push(`  ${String(a.length).padStart(3)} trades: ${k}  (real-book path ${a.filter(x => x.t.src === 'real').length}, shown-bid path ${a.filter(x => x.t.src !== 'real').length})`);
+  out.push(`bid at the real exit time against the real sell price: median gap ${f2(med(rows.filter(x => x.align != null).map(x => x.align)))}c (a large gap means the path and the fills are not in step)`);
+  out.push(`net at the real sell price using my fee estimate against the ledger result: median ${$(med(rows.filter(x => x.est != null).map(x => x.est)))}, so the replay's entry-fee estimate is ${Math.abs(med(rows.filter(x => x.est != null).map(x => x.est))) < 0.1 ? 'close' : 'off'}`);
+  if (opts.fidelity) {
+    out.push('per trade (date, side, how it really ended, path, held s, real sell c, last recorded bid c, real result, replay exit s / bid c / net, verdict):');
+    for (const x of rows) out.push(`  ${x.t.c.ts.slice(5, 16)} ${x.t.side.padEnd(4)} ${x.t.how.slice(0, 22).padEnd(22)} ${x.t.src.padEnd(5)} ${String(x.hold ?? '-').padStart(4)}s sell ${f2(x.t.exit)} last ${x.last ? x.last[1] : '-'} real ${$(x.t.pnl).padStart(7)}  replay ${x.r ? `${x.r.x}s ${x.r.bid}c ${$(x.r.net)}` : 'none'}  ${x.verdict}`);
+  } else out.push('add --fidelity for the per-trade table');
+  return out;
+}
+const f2 = x => (Number.isFinite(x) ? (Math.round(x * 10) / 10).toString() : '-');
 function build(ledger, paths, books, opts = {}) {
   const T = prepare(ledger, paths, books, opts), out = [`WINNER GIVEBACK AND PROFIT-STEP REPLAY  (${T.length} Live trades with a recorded path)`];
-  if (T.length) out.push(...giveback(T), ...replay(T, opts)); else out.push('no recorded paths yet');
+  if (T.length) out.push(...giveback(T), ...replay(T, opts), ...fidelity(T, opts)); else out.push('no recorded paths yet');
   return out.join('\n');
 }
-module.exports = { build, prepare, giveback, replay, run, netAt, grid, flat, ladder };
+module.exports = { build, prepare, giveback, replay, fidelity, run, netAt, grid, flat, ladder };
 if (require.main === module) {
   const x = process.argv.slice(2), val = k => { const i = x.indexOf(k); return i >= 0 ? x[i + 1] : null; };
-  console.log(build(readJsonl(val('--ledger') || '/var/lib/spread-guard/trades-ledger.jsonl'), readJsonl(val('--paths') || '/var/lib/spread-guard/trade-paths.jsonl'), readJsonl(val('--book') || '/var/lib/spread-guard/book-paths.jsonl'), { all: x.includes('--all'), since: val('--since') }));
+  console.log(build(readJsonl(val('--ledger') || '/var/lib/spread-guard/trades-ledger.jsonl'), readJsonl(val('--paths') || '/var/lib/spread-guard/trade-paths.jsonl'), readJsonl(val('--book') || '/var/lib/spread-guard/book-paths.jsonl'), { all: x.includes('--all'), since: val('--since'), fidelity: x.includes('--fidelity') }));
 }

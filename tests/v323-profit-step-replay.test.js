@@ -31,3 +31,9 @@ test('trades the variant does not change keep their real result; report lines an
   const out = cp.execFileSync(process.execPath, [path.join(__dirname, '../scripts/profit-step-replay.js'), '--ledger', l, '--paths', p, '--book', b], { encoding: 'utf8' });
   assert.match(out, /PART 2: PROFIT FLOOR REPLAY/);
 });
+test('v324 fidelity: verdicts per trade, summary lines, and the per-trade table only with the flag', () => {
+  const rep = S.build(led, paths, []); assert.match(rep, /PART 3: REPLAY FIDELITY/); assert.match(rep, /add --fidelity for the per-trade table/);
+  assert.match(rep, /bid at the real exit time against the real sell price: median gap/); assert.match(rep, /entry-fee estimate is/);
+  const full = S.build(led, paths, [], { fidelity: true }); assert.match(full, /per trade \(date, side/); assert.match(full, /spot-reversal exit.*replay none.*neither fired \(ok\)/);
+  const lines = S.fidelity(S.prepare(led, paths, [], {}), {}).join('\n'); assert.match(lines, /replay fired (\d+) s early|real profit exit, replay did not fire|same \(within 3 s\)|replay fired after the real exit/);
+});
