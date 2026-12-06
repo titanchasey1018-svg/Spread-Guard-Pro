@@ -24,10 +24,37 @@ test('a 2 second dip under the floor that recovers does not sell, a loser that n
   assert.equal(S.run(l, { keep: S.flat(0.9) }), null);
 });
 test('trades the variant does not change keep their real result; report lines and CLI run', () => {
-  const rep = S.build(led, paths, []); assert.match(rep, /actual result on these 3 trades: \$1\.90 \(2 wins\)/); assert.match(rep, /fixed lock: sell at \+\$5\s+result\s+\$1\.90 \(\+\$0\.00\)/);
-  assert.match(rep, /read the first row as the check/); assert.match(S.build([], [], []), /no recorded paths yet/);
+  const rep = S.build(led, paths, []); assert.match(rep, /trades that were sold by a rule: 3; actual result \$1\.90 \(2 wins\)/); assert.match(rep, /real rule replayed on them: .*this gap is the replay's own error/);
+  assert.match(rep, /fixed lock: sell at \+\$5\s+result/); assert.match(S.build([], [], []), /no recorded paths yet/);
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ps-')), l = path.join(d, 'l'), p = path.join(d, 'p'), b = path.join(d, 'b');
   fs.writeFileSync(l, led.map(x => JSON.stringify(x)).join('\n') + '\n'); fs.writeFileSync(p, paths.map(x => JSON.stringify(x)).join('\n') + '\n'); fs.writeFileSync(b, '');
   const out = cp.execFileSync(process.execPath, [path.join(__dirname, '../scripts/profit-step-replay.js'), '--ledger', l, '--paths', p, '--book', b], { encoding: 'utf8' });
   assert.match(out, /PART 2: PROFIT FLOOR REPLAY/);
+});
+test('v324 fidelity: verdicts per trade, summary lines, and the per-trade table only with the flag', () => {
+  const rep = S.build(led, paths, []); assert.match(rep, /PART 3: REPLAY FIDELITY/); assert.match(rep, /add --fidelity for the per-trade table/);
+  assert.match(rep, /bid at the real exit time against the real sell price: median gap/); assert.match(rep, /entry-fee estimate is/);
+  const full = S.build(led, paths, [], { fidelity: true }); assert.match(full, /per trade \(date, side/); assert.match(full, /spot-reversal exit.*replay none.*neither fired \(ok\)/);
+  const lines = S.fidelity(S.prepare(led, paths, [], {}), {}).join('\n'); assert.match(lines, /replay fired (\d+) s early|real profit exit, replay did not fire|same \(within 3 s\)|replay fired after the real exit/);
+});
+
+test('v325: held-to-expiry trades are set aside, variants are compared with the real-rule replay, mismatches get a barrier diagnostic', () => {
+  const E = { ...C('e', 0.58, 1.0, 6.0, null, 'won'), holdSeconds: null };
+  const L2 = [...led, E], P2 = [...paths, P('e', up)];
+  const rep = S.build(L2, P2, []);
+  assert.match(rep, /trades that were sold by a rule: 3; actual result \$1\.90 \(2 wins\)/, 'the settled trade is not in the main result');
+  assert.match(rep, /HELD TO EXPIRY \(set aside, the bot sold none of these\): 1 trades, real result \$6\.00/);
+  assert.match(rep, /keep 90% of the peak\s+would have sold early on 1\/1/); assert.match(rep, /fixed lock: sell at \+\$5\s+would have sold early on 0\/1/);
+  assert.match(rep, /each row: result, and the change against the real-rule replay/);
+  const T = S.prepare(L2, P2, [], {}); assert.equal(S.settled(T.find(t => t.c.tradeId === 'e')), true); assert.equal(S.settled(T.find(t => t.c.tradeId === 'w')), false);
+  const d = S.diag(T.find(t => t.c.tradeId === 'w')); assert.ok(d.armed != null && d.pk > 3 && d.longest >= 3, 'the slide stays under the floor long enough');
+  const full = S.build(L2, P2, [], { fidelity: true }); assert.match(full, /barrier saw: armed at/);
+});
+
+test('v326: a variant that does not sell before the real-rule replay changes nothing (+$0.00, fired 0, better 0, worse 0)', () => {
+  const rep = S.build(led, paths, []);
+  const row = rep.split('\n').find(l => /fixed lock: sell at \+\$5/.test(l) && /result/.test(l) && /fired/.test(l));
+  assert.match(row, /fired 0; better 0 \(\+\$0\.00\), worse 0 \(-\$0\.00\), winners cut 0/);
+  assert.match(row, /\(\+\$0\.00\)/);
+  assert.equal(typeof S.vary, 'function');
 });
