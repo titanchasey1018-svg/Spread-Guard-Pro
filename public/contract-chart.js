@@ -27,7 +27,8 @@
     const q = state?.quote;
     const mkt = state?.market;
     const fv = state?.fairValue;
-    const own = state?.open && state.open.count > 0 ? state.open : null;
+    const ot = state?.openTrade || state?.open; // v322: the server sends the open trade as openTrade
+    const own = ot && ot.count > 0 ? ot : null;
     if (!q || !mkt || q.ticker !== mkt.ticker) {
       badge.textContent = 'WAITING';
       readout.textContent = 'Waiting for live Kalshi contract quotes…';
@@ -107,11 +108,21 @@
       drawLevel(entryCents, '#e2e8f0', '3 3', `ENTRY ${entryCents}¢`);
       drawLevel(beCents, '#fbbf24', '5 3', `BE ${beCents}¢`);
       drawLevel(tgtCents, '#34d399', '0', `+${targetDollars.toFixed(2)} @ ${tgtCents}¢`);
+      // v322: the Crowd Momentum barrier, drawn at the real bid where it would sell (net after both fees).
+      const bidFor = net => solveTargetBid(own.count, totalCost, net, true);
+      if (own.cm150Armed && Number.isFinite(Number(own.cm150Barrier))) {
+        const fl = bidFor(Number(own.cm150Barrier));
+        drawLevel(fl, '#fb923c', '0', `FLOOR +$${Number(own.cm150Barrier).toFixed(2)} sells at ${fl}¢ or less`);
+        posNote += ` · Floor ${fl}¢`;
+      }
+      if (Number.isFinite(Number(own.peakRealNet)) && Number(own.peakRealNet) > 0) drawLevel(bidFor(Number(own.peakRealNet)), '#a78bfa', '2 3', `PEAK ${bidFor(Number(own.peakRealNet))}¢`);
+      const lt = state.liveTrial;
+      if (lt && lt.on && lt.contractStop) { const sc = Math.max(1, entryCents - Number(lt.stopSize || 10)); drawLevel(sc, '#f87171', '6 3', `STOP ${sc}¢`); }
       const trailCents = Number(state.safety?.contractProfit?.stopCents || state.open?.profitTrail?.stopCents);
       if (Number.isFinite(trailCents) && trailCents >= 1 && trailCents <= 99) {
         drawLevel(Math.round(trailCents), '#f472b6', '4 2', `TRAIL ${Math.round(trailCents)}¢`);
       }
-      posNote = ` · Holding ${own.count}x ${focusSide} @ ${entryCents}¢ · BE ${beCents}¢ · Target ${tgtCents}¢`;
+      posNote = ` · Holding ${own.count}x ${focusSide} @ ${entryCents}¢ · BE ${beCents}¢ · Target ${tgtCents}¢` + posNote;
     }
 
     const fairPts = pts.filter(p => Number.isFinite(p[fairKey])).map(p => `${x(p.t).toFixed(1)},${y(p[fairKey]).toFixed(1)}`).join(' ');
