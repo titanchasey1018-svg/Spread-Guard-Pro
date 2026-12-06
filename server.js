@@ -2671,7 +2671,8 @@ function updateExitDecision(b,m,side,now){
       PathRec.sample(b.open, { nowMs: Date.now(), bid: Number(side === 'UP' ? b.quote?.upBid : b.quote?.downBid), net: cm150OpenNet(b),
         spot: _pm && _pm.ready === true ? _pm.nowDiff : null, kalshi: _pk ? _pk.nowDiff : null,
         ask: Number(side === 'UP' ? b.quote?.upAsk : b.quote?.downAsk),
-        xspread: _pm && _pm.ready === true ? _pm.spread : null, all: _pm && _pm.ready === true ? _pm.targetDiff : null });
+        xspread: _pm && _pm.ready === true ? _pm.spread : null, all: _pm && _pm.ready === true ? _pm.targetDiff : null,
+        binance: _pm ? _pm.binanceVel3s : null }); // v332 recorded only
     } catch {}
     if (b.open.cm150Notice) { addLog(b, b.open.cm150Notice, 'info'); b.open.cm150Notice = null; }
     // The exit phase reads b.guardDecision, not this return value. Store it exactly as the
