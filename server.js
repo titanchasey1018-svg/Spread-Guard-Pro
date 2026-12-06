@@ -444,6 +444,12 @@ function annotateVolatilityEntry(b){
     ].filter(Boolean);
     if (parts.length) addLog(b, 'Entry ' + sideLbl + ' context: ' + parts.join(' · ') + '.', 'good');
   } catch {}
+  try { // v334 record only: how much BTC moved just before the buy, and the Kalshi spread at the buy
+    const ev = marketFeed(b).entryVol ? marketFeed(b).entryVol(Date.now()) : null;
+    const ub = Number(b.quote?.upBid), db = Number(b.quote?.downBid);
+    const ik = Number.isFinite(ub) && Number.isFinite(db) && ub > 0 && db > 0 ? Math.round((100 - ub - db) * 10) / 10 : null;
+    if (ev || ik !== null) b.open.entryVol = { ...(ev || {}), impliedSpreadC: ik };
+  } catch {}
   observeVolatility(b,at);
   const {switches,chop,atr,timeLeftSeconds}=volatilitySnapshot(b,at);
   if(chop){
@@ -542,6 +548,7 @@ function ledgerSell(b, f, how, observePostBail=recordPostBail) {
     ...(o.entryTally?{entryTally:o.entryTally}:{}),
     ...(o.entryPrices?{entryPrices:o.entryPrices}:{}),
     ...(o.entryFlow?{entryFlow:o.entryFlow}:{}),
+    ...(o.entryVol?{entryVol:o.entryVol}:{}),
     ...(PathRec.compact(o)?{path:PathRec.compact(o)}:{}),
     ...(exitPricesNow?{exitPrices:exitPricesNow}:{}),
     ...(o.entryNowChop?{entryNowChop:o.entryNowChop}:{}),
@@ -591,6 +598,7 @@ async function settleLedger(b) {
         ...(it.entryTally?{entryTally:it.entryTally}:{}),
         ...(it.entryPrices?{entryPrices:it.entryPrices}:{}),
         ...(it.entryFlow?{entryFlow:it.entryFlow}:{}),
+        ...(it.entryVol?{entryVol:it.entryVol}:{}),
         ...(PathRec.compact(it)?{path:PathRec.compact(it)}:{}),
         ...(it.entryNowChop?{entryNowChop:it.entryNowChop}:{}),
         ...(it.entryVolatility?{entryVolatility:it.entryVolatility}:{}),
