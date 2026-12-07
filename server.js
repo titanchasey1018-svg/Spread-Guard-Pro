@@ -450,6 +450,16 @@ function annotateVolatilityEntry(b){
     const ik = Number.isFinite(ub) && Number.isFinite(db) && ub > 0 && db > 0 ? Math.round((100 - ub - db) * 10) / 10 : null;
     if (ev || ik !== null) b.open.entryVol = { ...(ev || {}), impliedSpreadC: ik };
   } catch {}
+  try { // v339 record only: regime label V2 and flow at the buy. Nothing here changes whether or when the bot buys or sells.
+    const snapObs=observationFeed(b).snapshot(),candles=snapObs?.candles||null;
+    const m2=marketFeed(b).snapshot(b.market?.strike,b.quote?.ts),cf=marketFeed(b).candleFeed.snapshot(at);
+    const cc=b.showContractCounter?contractCounter.snapshot(envOf(b),b.market):null,rc=cc?.flow?.recent||null;
+    b.open.entryRegime={at,observationOnly:true,regime:Observations.regimeV2(candles,at),
+      flow:{buyPct15s:m2?.buyPct15s??null,sellPct15s:m2?.sellPct15s??null,totalVol15s:m2?.totalVol15s??null,cvd15s:m2?.cvd15s??null,venueDispersionUsd:m2?.venueDispersionUsd??null},
+      burst:{intraMinuteRangeUsd:cf?.intraMinuteRangeUsd??null,burst3sUsd:cf?.burst3sUsd??null},
+      strictChop:ChopBuy.strictView(b.open.entryNowChop||volatilitySnapshot(b,at).chop||null),
+      contractFlow:rc?{upPercent:rc.upPercent??null,usdUpPercent:rc.usdUpPercent??null,n:rc.n??null}:null};
+  } catch {}
   observeVolatility(b,at);
   const {switches,chop,atr,timeLeftSeconds}=volatilitySnapshot(b,at);
   if(chop){
@@ -540,6 +550,14 @@ function ledgerSell(b, f, how, observePostBail=recordPostBail) {
   let exitPricesNow=null;
   try{exitPricesNow=PriceSnap.build(m,typeof indexFeed!=='undefined'?indexFeed.snapshot(b):null,soldAt);
     if(exitPricesNow)addLog(b,`Exit prices (${o.side==='yes'?'UP':'DOWN'}): ${PriceSnap.label(exitPricesNow)}`,'info');}catch{}
+  let sellInfo=null;
+  try{ // v339 record only: how stale the quote was and how long each sell step took. The $45 line is a guess shown for review, not a rule.
+    const T=b._sellTiming||null,vel=Number.isFinite(m?.binanceVel3s)?m.binanceVel3s:null;
+    sellInfo={quoteAgeMs:Number.isFinite(b.quote?.ts)?Math.max(0,soldAt-b.quote.ts):null,ready:m?.ready===true,binanceVel3s:vel,
+      fastExit45WouldFire:vel===null?null:(o.side==='yes'?vel<=-45:vel>=45),
+      timing:T?{attempt:T.attempt,quoteMs:T.q&&T.a?T.q-T.a:null,positionMs:T.p&&T.q?T.p-T.q:null,decisionToOrderMs:T.o&&T.a?T.o-T.a:null,orderMs:T.d&&T.o?T.d-T.o:null}:null};
+    b._sellTiming=null;
+  }catch{}
   const exitReason = b.guardDecision?.reason || how;
   recordResult(b, { ticker: o.ticker, side: o.side, count: q, entry: c2(o.avg), exit: f.px, how, holdSeconds,
     entryMin: TradeLog.entryMinutes(o.startedAt, o.ticker === b.market?.ticker ? b.market?.openTime : NaN, o.closeTime), profile: activeProfileName(b), cm150Peak: Number.isFinite(o.peakRealNet)?Math.round(o.peakRealNet*100)/100:null, cm150Trough: Number.isFinite(o.troughRealNet)?Math.round(o.troughRealNet*100)/100:null, cm150Armed: o.cm150Armed===true, cm150BeArmed: o.cm150BeArmed===true, peakNetProfit: o.peakNetProfit ?? null, exitReason, fees: entryFee + f.fee * (q / f.filled), pnl,
@@ -553,6 +571,8 @@ function ledgerSell(b, f, how, observePostBail=recordPostBail) {
     ...(exitPricesNow?{exitPrices:exitPricesNow}:{}),
     ...(o.entryNowChop?{entryNowChop:o.entryNowChop}:{}),
     ...(o.entryVolatility?{entryVolatility:o.entryVolatility}:{}),
+    ...(o.entryRegime?{entryRegime:o.entryRegime}:{}),
+    ...(sellInfo?{sellInfo}:{}),
     entryProfile: o.entryProfile || null, exitSettings: Profiles.snapshot(b.settings),exitAudit });
   o.count -= q; o.fee -= entryFee;
   if (o.count <= 1e-9) {
@@ -602,6 +622,8 @@ async function settleLedger(b) {
         ...(PathRec.compact(it)?{path:PathRec.compact(it)}:{}),
         ...(it.entryNowChop?{entryNowChop:it.entryNowChop}:{}),
         ...(it.entryVolatility?{entryVolatility:it.entryVolatility}:{}),
+        ...(it.entryRegime?{entryRegime:it.entryRegime}:{}),
+        ...(it.sellInfo?{sellInfo:it.sellInfo}:{}),
         entryProfile: it.entryProfile || null,
         ...(it.exitAudit?{exitAudit:structuredClone(it.exitAudit)}:{}) });
       b.settings.mode = prevMode;
@@ -708,8 +730,9 @@ function newBot(id,asset='BTC',root=null) {
     const appendMkt = TradeLedger.createLedger({ target: MktRec.FILE, testName: 'market-records.test.jsonl' }), appendMktSum = TradeLedger.createLedger({ target: MktRec.SUM_FILE, testName: 'market-summaries.test.jsonl' });
     const appendNoBuy = TradeLedger.createLedger({ target: MktRec.NOBUY_FILE, testName: 'nobuy-records.test.jsonl' }); // v338
     MktRec.start({ bots: () => bots, version: TradeLedger.readVersion(), write: r => appendMkt(r), writeSummary: r => appendMktSum(r), writeNoBuy: r => appendNoBuy(r), noBuyRoom: () => { try { return require('fs').statSync(MktRec.NOBUY_FILE).size < MktRec.NOBUY_MAX_BYTES; } catch { return true; } }, sampleOf: x => {
+      try { observationFeed(x).snapshot(); } catch {} // v339: keeps the Coinbase 1m candles fresh for the regime record (public read, once per 15 s)
       const m = marketFeed(x).snapshot(x.market?.strike, x.quote?.ts), k = typeof indexFeed !== 'undefined' ? indexFeed.snapshot(x) : null, q = x.quote?.marketQuote || x.quote || {};
-      return { spot: m?.coinbase, nowGap: m && m.ready === true ? m.nowDiff : null, kalshiGap: k && k.fresh ? k.nowDiff : null, upBid: q.upBid, upAsk: q.upAsk, downBid: q.downBid, downAsk: q.downAsk, binance: m?.binanceVel3s }; } }); }
+      return { spot: m?.coinbase, nowGap: m && m.ready === true ? m.nowDiff : null, kalshiGap: k && k.fresh ? k.nowDiff : null, upBid: q.upBid, upAsk: q.upAsk, downBid: q.downBid, downAsk: q.downAsk, binance: m?.binanceVel3s, ready: m && m.ready === true ? 1 : 0 }; } }); }
   return b;
 }
 function getBot(id) { return Object.hasOwn(bots,id) ? bots[id] : newBot(id); }
@@ -2166,8 +2189,9 @@ async function sellWithRetry(b, side) {
     if (automated && !b.running) return false;
     ExitAudit.event(b.open,Date.now(),b.settings.mode,{type:'exit-attempt',attempt:i});
     persist();
+    const T={a:Date.now(),attempt:i}; // v339 record only: step times for this sell attempt
     try {
-      await refreshQuote(b);
+      await refreshQuote(b); T.q=Date.now();
       try { await refreshPosition(b, true); }
       catch(e) {
         if(!ownedTrade(b)||b.settings.mode==='paper')throw e;
@@ -2190,7 +2214,8 @@ async function sellWithRetry(b, side) {
         if (d.action !== 'SELL' || !b.running) return false;
       }
       addLog(b, `Closing ${side}: ${qty} contracts (attempt ${i})`);
-      const r = await placeOrder(b, side, 'sell', qty);
+      T.p=T.p||T.q; T.o=Date.now();
+      const r = await placeOrder(b, side, 'sell', qty); T.d=Date.now(); b._sellTiming=T;
       ledgerSell(b, r?._fill, b.phase === 'SELLING' ?
         /spot-reversal/i.test(String(b.guardDecision?.reason || '')) ? 'spot-reversal exit' :
         b.guardDecision?.exitKind === 'contract-stop' ? 'contract stop' :
