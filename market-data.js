@@ -66,7 +66,7 @@ function start() {
       const sz=Number(d.last_size);
       if(Number.isFinite(sz)&&sz>0&&(d.side==='buy'||d.side==='sell')){
         const nowTs=Date.now();
-        takerTrades.push({t:nowTs,delta:d.side==='buy'?sz:-sz});
+        takerTrades.push({t:nowTs,delta:d.side==='buy'?sz:-sz,buy:d.side==='buy'?sz:0,sell:d.side==='sell'?sz:0}); // v339: buy/sell split kept next to the unchanged delta
         while(takerTrades.length&&nowTs-takerTrades[0].t>15000)takerTrades.shift();
       }
     } });
@@ -110,10 +110,14 @@ function snapshot(strike, quoteTs, now = Date.now()) {
   while(binanceTicks.length&&now-binanceTicks[0].t>6000)binanceTicks.shift();
   const obi=(latestObi&&now-latestObi.at<=5000)?Math.round(latestObi.val*100)/100:null;
   const cvd15s=takerTrades.length?Math.round(takerTrades.reduce((s,x)=>s+x.delta,0)*100)/100:0;
+  // v339 record only: buy and sell shares of the same 15 s of Coinbase ticker prints that cvd15s uses (cvd15s itself is unchanged).
+  let bv=0,sv=0;for(const x of takerTrades){bv+=x.buy||0;sv+=x.sell||0;}
+  const vol15=bv+sv,buyPct15s=vol15>0?Math.round(bv/vol15*1000)/10:null,sellPct15s=vol15>0?Math.round(sv/vol15*1000)/10:null;
+  const vp=fresh.map(v=>v.price),venueDispersionUsd=vp.length>=2?Math.round((Math.max(...vp)-Math.min(...vp))*100)/100:null;
   const oldBn=binanceTicks.find(x=>now-x.t<=3500);
   const newBn=binanceTicks.at(-1);
   const binanceVel3s=(oldBn&&newBn&&now-newBn.t<=2000)?Math.round((newBn.mid-oldBn.mid)*100)/100:null;
-  return { ready: !reason, reason, venues: rows, count: fresh.length, obi, cvd15s, binanceVel3s,
+  return { ready: !reason, reason, venues: rows, count: fresh.length, obi, cvd15s, buyPct15s, sellPct15s, totalVol15s: Math.round(vol15*1000)/1000, venueDispersionUsd, binanceVel3s,
     coinbase: cb.fresh ? cb.price : null, aggregate,
     spread: cb.fresh && aggregate != null ? aggregate - cb.price : null,
     targetDiff: hasTarget && aggregate != null ? aggregate - strike : null,

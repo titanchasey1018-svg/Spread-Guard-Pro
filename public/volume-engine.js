@@ -39,7 +39,7 @@
     const flowSide=sell?(side==='UP'?'DOWN':'UP'):side,label=sell?'exit':'entry';
     const result={side,enabled,allowed:!enabled,lookback,minimum,required,
       up:null,down:null,total:null,percent:null,ageMs:null,reason:''};
-    if(!enabled)return {...result,reason:`${side} contract-volume confirmation OFF. Automatic entries use your other rules.`};
+    if(!enabled)return {...result,reason:`${side} contract-volume ${sell?'sell':'confirmation'} OFF. Automatic ${sell?'exits':'entries'} use your other rules.`};
     const wait=reason=>({...result,reason:`${side} automatic ${label} waiting: ${reason}`});
     if(!market||!Number.isFinite(market.openTime)||!Number.isFinite(market.closeTime)||
       now<market.openTime||now>=market.closeTime)return wait('current open market required.');
@@ -63,7 +63,8 @@
     const percent=total>0?(flowSide==='UP'?up:down)/total*100:null;
     const allowed=total+1e-8>=minimum&&percent!==null&&percent+1e-8>=required;
     const counts=`UP ${up.toFixed(2)} / DOWN ${down.toFixed(2)} contracts in ${lookback}s`;
-    return {...result,up,down,total,percent,allowed,
+    const upPercent=total>0?up/total*100:null,downPercent=total>0?down/total*100:null; // v339 record only
+    return {...result,up,down,total,percent,upPercent,downPercent,allowed,
       reason:`${side} automatic ${label} ${allowed?'PASS':'WAIT'}: ${counts}; `+
         `${total.toFixed(2)} total ${total+1e-8>=minimum?'≥':'<'} ${minimum}; `+
         `${flowSide} share ${percent===null?'unavailable':percent.toFixed(1)+'%'} `+

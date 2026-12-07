@@ -10,7 +10,17 @@ function writeOptions(input){
     throw Error('Provide UP and DOWN switches and, optionally, the crossing requirement as on/off values.');
   return Object.fromEntries(KEYS.filter(k=>Object.hasOwn(input,k)).map(k=>[k,input[k]]));
 }
+// v339 record only: what two stricter ideas would have said about a reading. Nothing here is used to allow or block a buy.
+const STRICT_RANGE_GUESS=140;
+function strictView(reading){
+  if(!reading||typeof reading!=='object')return {label:'UNAVAILABLE',unavailable:true,rangeUsd:null,rangeOver:null,rangeGuessUsd:STRICT_RANGE_GUESS};
+  const label=reading.label||'UNAVAILABLE',range=Number.isFinite(reading.rangeUsd)?reading.rangeUsd:null;
+  return {label,unavailable:label==='UNAVAILABLE',rangeUsd:range,rangeOver:range===null?null:range>STRICT_RANGE_GUESS,rangeGuessUsd:STRICT_RANGE_GUESS};
+}
 function evaluate(enabled,reading,side,requireTwoCrossings=false){
+  side=typeof side==='string'?side.toUpperCase():side; // v339: 'up' and 'UP' behave the same
+  if(enabled&&side!=='UP'&&side!=='DOWN')return {enabled:true,allowed:false,label:'INVALID_SIDE',score:null,crossings:null,minCrossings:requireTwoCrossings?MIN_CROSSINGS:0,
+    reason:`Skip choppy buys: invalid trade side "${side}".`};
   if(!enabled)return {enabled:false,allowed:true,label:null,reason:`${side} filter off.`};
   const label=reading?.label||'UNAVAILABLE';
   const score=Number.isFinite(reading?.score)?reading.score:null;
@@ -34,4 +44,4 @@ function evaluate(enabled,reading,side,requireTwoCrossings=false){
     label==='CHOPPY'&&requireTwoCrossings?`${side} Choppy reading did not meet the two-crossing requirement.`:
     `${side} ${label.toLowerCase()} reading does not block an automatic buy.`};
 }
-module.exports={KEYS,STRICT,available,options,writeOptions,evaluate};
+module.exports={KEYS,STRICT,available,options,writeOptions,evaluate,strictView};

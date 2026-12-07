@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const FILE = '/var/lib/spread-guard/trades-ledger.jsonl';
 const PATH_FILE = '/var/lib/spread-guard/trade-paths.jsonl';
-const KEEP = ['tradeId','ticker','side','count','entry','exit','how','exitReason','pnl','fees','tradePnl','holdSeconds','entryMin','profile','cm150Peak','cm150Trough','completed','entryProfile','entryPrices','entryTally','entryFlow','entryVol','peakNetProfit','soldNow','soldNowAt'];
+const KEEP = ['tradeId','ticker','side','count','entry','exit','how','exitReason','pnl','fees','tradePnl','holdSeconds','entryMin','profile','cm150Peak','cm150Trough','completed','entryProfile','entryPrices','entryTally','entryFlow','entryVol','entryRegime','sellInfo','peakNetProfit','soldNow','soldNowAt'];
 const num = x => Number.isFinite(Number(x)) ? Number(x) : null;
 // App version = the git commit the Droplet is checked out at. Read once; null if it cannot be read.
 function readVersion(dir = __dirname) {

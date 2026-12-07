@@ -25,9 +25,14 @@ class ContractCounter {
     const rc=(e.data.recent||[]).filter(x=>x.ts>asOf-60000&&x.ts<=asOf);
     const rcOk=rc.every(x=>x.px!==null);
     const sum=(s,f)=>rc.filter(x=>x.side===s).reduce((a,x)=>a+f(x),0);
+    // v339 record only: shares for the last 60 s and for the whole market in dollars. Null when a price is missing; nothing is guessed.
+    const rUp=sum('UP',x=>x.count),rDn=sum('DOWN',x=>x.count),rT=rUp+rDn;
+    const rUpU=rcOk?sum('UP',x=>x.count*x.px):null,rDnU=rcOk?sum('DOWN',x=>x.count*x.px):null;
+    const pc=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&a+b>0?a/(a+b)*100:null;
     const flow={usdOk:e.data.usdOk===true,upUsd:e.data.upUsd/1e6,downUsd:e.data.downUsd/1e6,
-      recent:{n:rc.length,up:sum('UP',x=>x.count)/100,down:sum('DOWN',x=>x.count)/100,
-        usdOk:rcOk,upUsd:rcOk?sum('UP',x=>x.count*x.px)/1e6:null,downUsd:rcOk?sum('DOWN',x=>x.count*x.px)/1e6:null}};
+      usdUpPercent:e.data.usdOk===true?pc(e.data.upUsd,e.data.downUsd):null,usdDownPercent:e.data.usdOk===true?pc(e.data.downUsd,e.data.upUsd):null,
+      recent:{n:rc.length,up:rUp/100,down:rDn/100,upPercent:rT>0?rUp/rT*100:null,downPercent:rT>0?rDn/rT*100:null,
+        usdOk:rcOk,upUsd:rcOk?rUpU/1e6:null,downUsd:rcOk?rDnU/1e6:null,usdUpPercent:rcOk?pc(rUpU,rDnU):null,usdDownPercent:rcOk?pc(rDnU,rUpU):null}};
     return {flow,status:total?'ready':'empty',up:up/100,down:down/100,total:total/100,
       net:(up-down)/100,upPercent:total?up/total*100:null,downPercent:total?down/total*100:null,
       asOf,ticker:m.ticker};

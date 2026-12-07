@@ -65,7 +65,7 @@
       if(Object.hasOwn(input,warmupKey)&&typeof input[warmupKey]!=='boolean')
         throw new Error(warmupKey+': use checked or unchecked.');
       out[warmupKey]=warmup;
-      for(const [suffix,lo,hi] of [['Activation',p==='up'?0:-100000,p==='up'?100000:0],
+      for(const [suffix,lo,hi] of [['Activation',-100000,100000],
         ['Pullback',0.01,100000],['Seconds',0,300],['WarmupSeconds',1,900]]){
         const key=p+'Trail'+suffix,raw=Object.hasOwn(input,key)?input[key]:DEFAULTS[key],n=Number(raw);
         if(!['number','string'].includes(typeof raw)||String(raw).trim()===''||!Number.isFinite(n)||n<lo||n>hi)

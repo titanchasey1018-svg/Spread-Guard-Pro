@@ -41,13 +41,20 @@ class LiveCandleFeed{
       sequence:this.sequence,ticks:this.trades.filter(t=>cursor==null||t.sequence>cursor)
         .map(t=>({...t}))};
   }
+  // v339 record only. Null when the feed is not fresh: a stale feed must not read as calm.
+  burstRange(now=Date.now(),windowMs=3000){
+    let min=Infinity,max=-Infinity;
+    for(let i=this.trades.length-1;i>=0;i--){const t=this.trades[i];if(now-t.observedAt>windowMs)break;if(t.price<min)min=t.price;if(t.price>max)max=t.price;}
+    return min<=max?Math.round((max-min)*100)/100:null;
+  }
   snapshot(now=Date.now()){
     const last=this.last,current=this.bars.at(-1);
     const fresh=!!last&&!this.broken&&now>=last.receivedAt&&now>=last.sourceAt-250&&
       now-last.receivedAt<=STALE&&now-last.sourceAt<=STALE&&
       current?.startAt===Math.floor(now/MINUTE)*MINUTE;
     const closed=this.bars.filter(b=>b.endAt<=now).at(-1)||null;
-    return {source:`Observed Coinbase ${this.asset}/USD trades`,timeframeSeconds:60,staleMs:STALE,
+    const intraMinuteRangeUsd=fresh&&current?Math.round((current.high-current.low)*100)/100:null,burst3sUsd=fresh?this.burstRange(now,3000):null;
+    return {source:`Observed Coinbase ${this.asset}/USD trades`,timeframeSeconds:60,staleMs:STALE,intraMinuteRangeUsd,burst3sUsd,
       sequence:this.sequence,observedAt:last?.receivedAt??null,sourceAt:last?.sourceAt??null,
       fresh,ready:fresh&&current.openKnown,current:current?{...current}:null,
       lastClosed:closed?{...closed}:null,bars:this.bars.map(b=>({...b})),

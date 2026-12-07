@@ -3,9 +3,9 @@
 // About once a second the bot's current market is sampled from data it already holds (no extra network reads). The samples sit in memory;
 // when the market ends they are written to disk if there was a buy in that market and thrown away otherwise. Either way one short summary line is written.
 // Never used in an entry or exit decision. A write problem is swallowed and must never interrupt trading.
-// Rows are [seconds since the market opened, Coinbase price, Coinbase gap to target, Kalshi index gap to target, UP bid, UP ask, DOWN bid, DOWN ask, Binance 3s change], null when not held.
+// Rows are [seconds since the market opened, Coinbase price, Coinbase gap to target, Kalshi index gap to target, UP bid, UP ask, DOWN bid, DOWN ask, Binance 3s change, ready 1/0 (the same readiness flag the exit rules use)], null when not held.
 const FILE = '/var/lib/spread-guard/market-records.jsonl', SUM_FILE = '/var/lib/spread-guard/market-summaries.jsonl';
-const COLS = ['t', 'spot', 'nowGap', 'kalshiGap', 'upBid', 'upAsk', 'downBid', 'downAsk', 'binance3s'];
+const COLS = ['t', 'spot', 'nowGap', 'kalshiGap', 'upBid', 'upAsk', 'downBid', 'downAsk', 'binance3s', 'ready'];
 const NOBUY_FILE = '/var/lib/spread-guard/nobuy-records.jsonl', NOBUY_EVERY_S = 5, NOBUY_MAX_BYTES = 5 * 1024 * 1024;
 const MAX_ROWS = 1100, FRESH_QUOTE_MS = 10000, LATE_MS = 20000, PARTIAL_AFTER_S = 5;
 const num = x => (x === null || x === undefined || x === '' ? null : Number.isFinite(Number(x)) ? Math.round(Number(x) * 100) / 100 : null);
@@ -49,7 +49,7 @@ function start({ bots, sampleOf, write, writeSummary, writeNoBuy = null, noBuyRo
         const base = s.openTime !== null ? s.openTime : t0;
         const t = Math.round((t0 - base) / 100) / 10;
         if (s.rows.length >= MAX_ROWS) s.truncated = true;
-        else s.rows.push([t, num(x.spot), num(x.nowGap), num(x.kalshiGap), num(x.upBid), num(x.upAsk), num(x.downBid), num(x.downAsk), num(x.binance)]);
+        else s.rows.push([t, num(x.spot), num(x.nowGap), num(x.kalshiGap), num(x.upBid), num(x.upAsk), num(x.downBid), num(x.downAsk), num(x.binance), num(x.ready)]);
         s.strike = s.strike ?? num(mk.strike); s.mode = b.settings?.mode || null; if (b.running) s.ran = true; if (b.armedLive) s.armed = true; s.phase = b.phase || null;
         const p = num(x.spot); if (p !== null) { if (s.first === null) s.first = p; s.last = p; s.hi = s.hi === null ? p : Math.max(s.hi, p); s.lo = s.lo === null ? p : Math.min(s.lo, p); }
         const o = b.open;
