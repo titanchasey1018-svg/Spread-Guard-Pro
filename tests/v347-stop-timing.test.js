@@ -29,3 +29,9 @@ test('empty input and missing paths are safe', () => {
   assert.match(R.build([], []), /none yet/);
   assert.match(R.build([closed(), buy()], [mk([[100, 50]], 0)], {}, [], []), /none yet|no saved real bid path/);
 });
+test('live-stop option calibrates against the stop size really used', () => {
+  const ledger = [], recs = [], paths = [];
+  for (let i = 0; i < 6; i++) { const id = 'u' + i, c = { ...closed(id), exit: 0.35, pnl: -1.6 }; ledger.push(c, buy(id)); recs.push(mk([[100, 50], [103, 35], [900, 99]], 5, id)); paths.push(pathFor(id, [[0, 50], [3, 35]])); }
+  const out = R.build(ledger, recs, { liveStop: 15, stops: [10], grace: [] }, paths, []);
+  assert.match(out, /CALIBRATION: the 15c replay fires on 6 of 6/); assert.match(out, /replay trusted/); assert.match(out, /15c stop\s+n\s+6/);
+});

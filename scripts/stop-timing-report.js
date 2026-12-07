@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// v345, v346. Read-only. Usage: node scripts/stop-timing-report.js [--ledger F] [--records F] [--paths F] [--book F] [--since ISO] [--all] [--stops 10,12,15,20] [--grace 10,15] [--emergency 20]
+// v345, v346. Read-only. Usage: node scripts/stop-timing-report.js [--ledger F] [--records F] [--paths F] [--book F] [--since ISO] [--all] [--stops 10,12,15,20] [--grace 10,15] [--emergency 20] [--live-stop 10]
 // Question: for trades the contract stop sold, would a wider stop, or a short grace period, have ended better?
 // v346: the stop is replayed on the REAL bid path saved while the trade was open (the same bid the stop reads); the saved whole-market record is used only for the time after the sale
 // and for the market result. v345 used the market record's shown bid for everything and did not reproduce the real stops, so the report now checks itself: the 10c replay must hit the real
@@ -50,7 +50,9 @@ function variants(o) {
   return V0;
 }
 function build(ledger, recs, o = {}, paths = [], books = []) {
-  o = { stops: [10, 12, 15, 20], grace: [10, 15], emergency: 20, ...o };
+  o = { stops: [10, 12, 15, 20], grace: [10, 15], emergency: 20, liveStop: 10, ...o };
+  // v347: --live-stop is the stop size the bot really used for the trades being judged (10 by default, 15 during the 15c test); the self-check replays that size
+  o.stops = [...new Set([...o.stops, o.liveStop])].sort((x, y) => x - y);
   let closed = ledger.filter(r => r.mode === 'live' && r.type === 'closed' && (o.all || !EXCLUDED.includes(r.ts)));
   if (o.since) closed = closed.filter(r => Date.parse(r.ts) >= Date.parse(o.since));
   const byId = new Map(recs.filter(r => r && r.type === 'marketrec').map(r => [r.tradeId, r])), fee = new Map();
@@ -73,13 +75,13 @@ function build(ledger, recs, o = {}, paths = [], books = []) {
     out.push(`  ${String(c.ts).slice(5, 16)}  ${rec.side}  bought ${f1(entryC)}c  stopped after ${f1(num(c.holdSeconds))}s at ${f1(num(c.exit) * 100)}c  ${$(actual)}  lowest bid ${f1(low)}c  ${mark}  [${real.src} bid]`);
   }
   // calibration: the 10c replay must reproduce the real stops
-  const ci = V1.findIndex(v => v.stop === 10 && !v.grace);
+  const ci = V1.findIndex(v => v.stop === o.liveStop && !v.grace);
   let trusted = false;
   if (ci >= 0) {
     const cal = rows.map(r => ({ r, x: r.res[ci] })).filter(z => z.x && !z.x.skip), hit = cal.filter(z => z.x.fired), gaps = hit.map(z => Math.abs(z.x.bid - num(z.r.c.exit) * 100)).filter(fin);
     const mg = gaps.length ? med(gaps) : NaN, sumDiff = cal.reduce((s, z) => s + z.x.pnl - z.r.actual, 0);
     trusted = cal.length >= 5 && hit.length === cal.length && fin(mg) && mg <= 2 && Math.abs(sumDiff) <= 1.5;
-    out.push('', `CALIBRATION: the 10c replay fires on ${hit.length} of ${cal.length} counted stopped trades; median gap between replay sale bid and real sale price ${f1(mg)}c; replay total ${$(cal.reduce((s, z) => s + z.x.pnl, 0))} against actual ${$(cal.reduce((s, z) => s + z.r.actual, 0))}`);
+    out.push('', `CALIBRATION: the ${o.liveStop}c replay fires on ${hit.length} of ${cal.length} counted stopped trades; median gap between replay sale bid and real sale price ${f1(mg)}c; replay total ${$(cal.reduce((s, z) => s + z.x.pnl, 0))} against actual ${$(cal.reduce((s, z) => s + z.r.actual, 0))}`);
     out.push(trusted ? '  replay trusted: it reproduces the real stops, so the variant lines below are comparable' : '  REPLAY NOT TRUSTED: it does not reproduce the real stops closely enough; do not use the variant lines');
   }
   out.push('', `VARIANTS ON THE STOPPED TRADES  (only trades whose market result is clear are counted; actual = what really happened on the same trades)`);
@@ -101,6 +103,6 @@ if (require.main === module) {
   const a = process.argv.slice(2), arg = k => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : undefined; };
   const list = (k, d) => { const x = (arg(k) || '').split(',').map(Number).filter(n => fin(n) && n > 0); return x.length ? x : d; };
   console.log(build(readJsonl(arg('--ledger') || '/var/lib/spread-guard/trades-ledger.jsonl'), V.records(arg('--records') || MR.FILE),
-    { since: arg('--since'), all: a.includes('--all'), stops: list('--stops', [10, 12, 15, 20]), grace: list('--grace', [10, 15]), emergency: Number(arg('--emergency')) || 20 },
+    { since: arg('--since'), all: a.includes('--all'), stops: list('--stops', [10, 12, 15, 20]), grace: list('--grace', [10, 15]), emergency: Number(arg('--emergency')) || 20, liveStop: Number(arg('--live-stop')) || 10 },
     readJsonl(arg('--paths') || '/var/lib/spread-guard/trade-paths.jsonl'), readJsonl(arg('--book') || '/var/lib/spread-guard/book-paths.jsonl')));
 }
