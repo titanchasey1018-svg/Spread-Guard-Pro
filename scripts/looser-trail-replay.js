@@ -28,7 +28,7 @@ const settleNet = (t, win) => win ? (1 - t.entry / 100) * t.n - t.entryFee : -(t
 function play(t, g, win, mode) {
   if (mode.keep) { const r = PS.run({ ...t, g }, mode); return r ? { net: r.net, x: r.x, sold: true } : { net: settleNet(t, win), x: null, sold: false }; }
   let under = 0, prev = null;
-  for (const [x, bid] of g) { const dt = prev == null ? 0 : x - prev; prev = x; if (bid <= t.entry - mode.stop) { under += dt; if (under >= 1.0) return { net: PS.netAt(t, bid), x, sold: true }; } else under = 0; }
+  for (const [x, bid0] of g) { const bid = bid0 - (mode.shave || 0), dt = prev == null ? 0 : x - prev; prev = x; if (bid <= t.entry - mode.stop) { under += dt; if (under >= 1.0) return { net: PS.netAt(t, bid), x, sold: true }; } else under = 0; }
   return { net: settleNet(t, win), x: null, sold: false };
 }
 const MODES = [['keep 70% (the real rule, replayed)', { keep: PS.flat(0.70) }], ['keep 65% of the peak', { keep: PS.flat(0.65) }], ['keep 60% of the peak', { keep: PS.flat(0.60) }], ['keep 55% of the peak', { keep: PS.flat(0.55) }], ['keep 50% of the peak', { keep: PS.flat(0.50) }],
@@ -46,9 +46,8 @@ function view(label, U) {
   }
   return out;
 }
-function build(ledger, paths, books, recs, opts = {}) {
+function collect(ledger, paths, books, recs, opts = {}) {
   const T = PS.prepare(ledger, paths, books, opts), byId = new Map(recs.filter(r => r && r.type === 'marketrec').map(r => [r.tradeId, r]));
-  const out = [`LOOSER TRAIL REPLAY  (${T.length} Live trades with a recorded path${opts.since ? '; since ' + opts.since : ''})`];
   const skip = { notProfit: 0, noRecord: 0, unclear: 0, noPath: 0 }, U = [];
   for (const t of T) {
     const profitExit = /profit|trail/i.test(t.how), settledTrade = PS.settled(t) || /^won$/i.test(t.how.trim());
@@ -61,13 +60,18 @@ function build(ledger, paths, books, recs, opts = {}) {
     const matched = !PS.settled(t) ? (base.sold && Math.abs(base.x - t.hold) <= 3) : !base.sold;
     U.push({ t, g: ex.g, win: w === t.side, matched });
   }
+  return { T, U, skip };
+}
+function build(ledger, paths, books, recs, opts = {}) {
+  const { T, U, skip } = collect(ledger, paths, books, recs, opts);
+  const out = [`LOOSER TRAIL REPLAY  (${T.length} Live trades with a recorded path${opts.since ? '; since ' + opts.since : ''})`];
   out.push(`used ${U.length}; left out: not a profit exit or held trade ${skip.notProfit}, no saved market record ${skip.noRecord}, unclear market result ${skip.unclear}, no usable path ${skip.noPath}`);
   out.push('', ...view('ALL USED TRADES', U), '', ...view('ONLY TRADES WHERE THE REAL-RULE REPLAY MATCHES THE REAL SALE (within 3 s, or both held to the end)', U.filter(u => u.matched)));
   out.push('', 'Read the matched view first; the first view carries the replay error. A variant that "ran to settlement" is valued at the market result with no exit fee, so it carries the full loss when the market turns.');
   out.push('Part of each extension is the shown bid, not the real book. Under 20 trades in a view is early. This report changes no rule and does not recommend one.');
   return out.join('\n');
 }
-module.exports = { build, extend, play, settleNet };
+module.exports = { build, collect, extend, play, settleNet, MODES };
 if (require.main === module) {
   const x = process.argv.slice(2), val = k => { const i = x.indexOf(k); return i >= 0 ? x[i + 1] : null; };
   console.log(build(readJsonl(val('--ledger') || '/var/lib/spread-guard/trades-ledger.jsonl'), readJsonl(val('--paths') || '/var/lib/spread-guard/trade-paths.jsonl'), readJsonl(val('--book') || '/var/lib/spread-guard/book-paths.jsonl'),
