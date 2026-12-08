@@ -87,18 +87,21 @@ function mismatch({ owned, exchange, recordedCount, recordedSide, heldSide }) {
 // ---------- v312 options (in memory with the trial; never persisted) ----------
 const DIP = Object.freeze({ minBid: 90, drop: 4, confirmMs: 1500, minBidRange: [80, 98], dropRange: [2, 15], bookMaxAgeMs: 2000, bookEveryMs: 400 });
 const STOP = Object.freeze({ size: 10, sizeRange: [6, 15], confirmMs: 1000 }); // v320 contract stop
+// v350: when on, the trial sends no DOWN buy. Off by default, held in memory with the trial like the other options, so a restart clears it.
+const downPaused = b => active(b) && b.liveTrial.pauseDown === true;
 const realBookOn = b => active(b) && b.liveTrial.realBook === true;
 const stopOn = b => realBookOn(b) && b.liveTrial.contractStop === true;
 const dipOn = b => realBookOn(b) && b.liveTrial.dipExit === true;
 // Validate an options request. Returns { error } or { options }.
 function parseOptions(body, cur = {}) {
-  const o = { realBook: cur.realBook === true, dipExit: cur.dipExit === true, dipMinBid: Number(cur.dipMinBid) || DIP.minBid, dipDrop: Number(cur.dipDrop) || DIP.drop, contractStop: cur.contractStop === true, stopSize: Number(cur.stopSize) || STOP.size };
+  const o = { realBook: cur.realBook === true, dipExit: cur.dipExit === true, dipMinBid: Number(cur.dipMinBid) || DIP.minBid, dipDrop: Number(cur.dipDrop) || DIP.drop, contractStop: cur.contractStop === true, stopSize: Number(cur.stopSize) || STOP.size, pauseDown: cur.pauseDown === true };
   if (body.realBook !== undefined) o.realBook = body.realBook === true;
   if (body.dipExit !== undefined) o.dipExit = body.dipExit === true;
   if (body.dipMinBid !== undefined) o.dipMinBid = Number(body.dipMinBid);
   if (body.dipDrop !== undefined) o.dipDrop = Number(body.dipDrop);
   if (body.contractStop !== undefined) o.contractStop = body.contractStop === true;
   if (body.stopSize !== undefined) o.stopSize = Number(body.stopSize);
+  if (body.pauseDown !== undefined) o.pauseDown = body.pauseDown === true; // v350: default off; in memory with the trial
   if (!Number.isInteger(o.dipMinBid) || o.dipMinBid < DIP.minBidRange[0] || o.dipMinBid > DIP.minBidRange[1]) return { error: `The dip exit start level must be a whole number from ${DIP.minBidRange[0]} to ${DIP.minBidRange[1]} cents.` };
   if (!Number.isInteger(o.dipDrop) || o.dipDrop < DIP.dropRange[0] || o.dipDrop > DIP.dropRange[1]) return { error: `The dip size must be a whole number from ${DIP.dropRange[0]} to ${DIP.dropRange[1]} cents.` };
   if (!Number.isInteger(o.stopSize) || o.stopSize < STOP.sizeRange[0] || o.stopSize > STOP.sizeRange[1]) return { error: `The stop size must be a whole number from ${STOP.sizeRange[0]} to ${STOP.sizeRange[1]} cents.` };
@@ -145,4 +148,4 @@ function contractStop(state, bidCents, entryCents, nowMs, cfg = {}) {
   state.since = null; return { sell: false };
 }
 
-module.exports = { STOP, stopOn, contractStop, DIP, realBookOn, dipOn, parseOptions, realBookQuote, dipExit, LIMITS, CONFIRM, active, enableBlockers, buyAllowed, dayLossOk, shardCash, capCount, ownPrice, verifyFills, mismatch };
+module.exports = { STOP, downPaused, stopOn, contractStop, DIP, realBookOn, dipOn, parseOptions, realBookQuote, dipExit, LIMITS, CONFIRM, active, enableBlockers, buyAllowed, dayLossOk, shardCash, capCount, ownPrice, verifyFills, mismatch };

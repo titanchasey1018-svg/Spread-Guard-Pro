@@ -1195,6 +1195,10 @@ async function placeOrder(b, side, action, count, submission = null, exitKind = 
     if (b.liveTrial.halt) throw new Error(`Live trial halted: ${b.liveTrial.halt} No buy sent.`);
     if (!isCrowdMomentum150Profile(b)) throw new Error('Live trial runs only the Crowd Momentum +$1.50 profile. No buy sent.');
     if (!LiveTrial.dayLossOk(s.safety)) throw new Error('Live trial needs the day-loss cap on at $50 or less. No buy sent.');
+    if (side === 'DOWN' && LiveTrial.downPaused(b)) { // v350: user-chosen test; same handling as an ask above the ceiling
+      if (b._downPausedTicker !== b.market?.ticker) { b._downPausedTicker = b.market?.ticker || null; ledger(() => TradeLedger.eventRow(b, 'down-paused', b.market?.ticker || '')); addLog(b, 'DOWN buys are paused for this Live trial. No buy sent.', 'warn'); }
+      throw entrySignalChanged('DOWN buys are paused for this Live trial. No buy sent.');
+    }
     const ba = LiveTrial.buyAllowed(Number(side === 'UP' ? q.upAsk : q.downAsk));
     if (!ba.ok) throw entrySignalChanged(ba.reason);
     count = LiveTrial.capCount(count, Number(side === 'UP' ? q.upAsk : q.downAsk), feeFor);
@@ -3332,7 +3336,7 @@ function publicState(b) {
     kalshiIndex: indexFeed.snapshot(b),
     guard: b.guardDecision,
     armedLive: b.armedLive,
-    liveTrial: b.liveTrial ? { on: b.liveTrial.on === true, halt: b.liveTrial.halt || null, realBook: b.liveTrial.realBook === true, dipExit: b.liveTrial.dipExit === true, dipMinBid: b.liveTrial.dipMinBid || LiveTrial.DIP.minBid, dipDrop: b.liveTrial.dipDrop || LiveTrial.DIP.drop, contractStop: b.liveTrial.contractStop === true, stopSize: b.liveTrial.stopSize || LiveTrial.STOP.size } : null,
+    liveTrial: b.liveTrial ? { on: b.liveTrial.on === true, halt: b.liveTrial.halt || null, realBook: b.liveTrial.realBook === true, dipExit: b.liveTrial.dipExit === true, dipMinBid: b.liveTrial.dipMinBid || LiveTrial.DIP.minBid, dipDrop: b.liveTrial.dipDrop || LiveTrial.DIP.drop, contractStop: b.liveTrial.contractStop === true, stopSize: b.liveTrial.stopSize || LiveTrial.STOP.size, pauseDown: b.liveTrial.pauseDown === true } : null,
     enteredTicker: b.enteredTicker,
     entryEligibility: Entry.status(b),
     entryWindow: EntryWindow.evaluate(b.settings,b.market,Date.now()),
@@ -3642,7 +3646,7 @@ const server = http.createServer(async (req, res) => {
       if (r.error) return send(res, 400, { error: r.error });
       Object.assign(b.liveTrial, r.options);
       const o = r.options;
-      addLog(b, `Live trial options: real-book exits ${o.realBook ? 'ON' : 'off'}, high-price dip exit ${o.dipExit ? `ON (from ${o.dipMinBid}c, ${o.dipDrop}c dip)` : 'off'} Contract stop ${o.contractStop ? `ON (${o.stopSize}c)` : 'off'}.`, 'warn');
+      addLog(b, `Live trial options: real-book exits ${o.realBook ? 'ON' : 'off'}, high-price dip exit ${o.dipExit ? `ON (from ${o.dipMinBid}c, ${o.dipDrop}c dip)` : 'off'} Contract stop ${o.contractStop ? `ON (${o.stopSize}c)` : 'off'}. DOWN buys ${o.pauseDown ? 'PAUSED' : 'allowed'}.`, 'warn');
       ledger(() => TradeLedger.eventRow(b, 'trial-options', JSON.stringify(o)));
       persist();
       return send(res, 200, publicState(b));

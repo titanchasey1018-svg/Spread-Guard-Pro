@@ -19,7 +19,7 @@ test('switches only work inside the trial', () => {
 });
 test('options are validated', () => {
   assert.equal(L.parseOptions({ dipExit: true }, {}).error.includes('needs real-book'), true);
-  assert.deepEqual(L.parseOptions({ realBook: true, dipExit: true }, {}).options, { realBook: true, dipExit: true, dipMinBid: 90, dipDrop: 4, contractStop: false, stopSize: 10 });
+  assert.deepEqual(L.parseOptions({ realBook: true, dipExit: true }, {}).options, { realBook: true, dipExit: true, dipMinBid: 90, dipDrop: 4, contractStop: false, stopSize: 10, pauseDown: false });
   assert.ok(L.parseOptions({ dipMinBid: 70 }, {}).error); assert.ok(L.parseOptions({ dipMinBid: 99 }, {}).error);
   assert.ok(L.parseOptions({ dipDrop: 1 }, {}).error); assert.ok(L.parseOptions({ dipDrop: 4.5 }, {}).error); assert.ok(L.parseOptions({ dipDrop: 'x' }, {}).error);
   assert.equal(L.parseOptions({ realBook: false }, { realBook: true, dipExit: true }).error.includes('needs real-book'), true);
