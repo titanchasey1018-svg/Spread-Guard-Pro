@@ -91,22 +91,26 @@ const STOP = Object.freeze({ size: 10, sizeRange: [6, 15], confirmMs: 1000 }); /
 const downPaused = b => active(b) && b.liveTrial.pauseDown === true;
 const realBookOn = b => active(b) && b.liveTrial.realBook === true;
 const stopOn = b => realBookOn(b) && b.liveTrial.contractStop === true;
+// v357: when on (needs the contract stop on), the +$1.50 profit barrier does not sell; only the contract stop, spot reversal and settlement end a trade. Off by default, in memory with the trial.
+const noTrailOn = b => stopOn(b) && b.liveTrial.noTrail === true;
 const dipOn = b => realBookOn(b) && b.liveTrial.dipExit === true;
 // Validate an options request. Returns { error } or { options }.
 function parseOptions(body, cur = {}) {
-  const o = { realBook: cur.realBook === true, dipExit: cur.dipExit === true, dipMinBid: Number(cur.dipMinBid) || DIP.minBid, dipDrop: Number(cur.dipDrop) || DIP.drop, contractStop: cur.contractStop === true, stopSize: Number(cur.stopSize) || STOP.size, pauseDown: cur.pauseDown === true };
+  const o = { realBook: cur.realBook === true, dipExit: cur.dipExit === true, dipMinBid: Number(cur.dipMinBid) || DIP.minBid, dipDrop: Number(cur.dipDrop) || DIP.drop, contractStop: cur.contractStop === true, stopSize: Number(cur.stopSize) || STOP.size, pauseDown: cur.pauseDown === true, noTrail: cur.noTrail === true };
   if (body.realBook !== undefined) o.realBook = body.realBook === true;
   if (body.dipExit !== undefined) o.dipExit = body.dipExit === true;
   if (body.dipMinBid !== undefined) o.dipMinBid = Number(body.dipMinBid);
   if (body.dipDrop !== undefined) o.dipDrop = Number(body.dipDrop);
   if (body.contractStop !== undefined) o.contractStop = body.contractStop === true;
   if (body.stopSize !== undefined) o.stopSize = Number(body.stopSize);
+  if (body.noTrail !== undefined) o.noTrail = body.noTrail === true;
   if (body.pauseDown !== undefined) o.pauseDown = body.pauseDown === true; // v350: default off; in memory with the trial
   if (!Number.isInteger(o.dipMinBid) || o.dipMinBid < DIP.minBidRange[0] || o.dipMinBid > DIP.minBidRange[1]) return { error: `The dip exit start level must be a whole number from ${DIP.minBidRange[0]} to ${DIP.minBidRange[1]} cents.` };
   if (!Number.isInteger(o.dipDrop) || o.dipDrop < DIP.dropRange[0] || o.dipDrop > DIP.dropRange[1]) return { error: `The dip size must be a whole number from ${DIP.dropRange[0]} to ${DIP.dropRange[1]} cents.` };
   if (!Number.isInteger(o.stopSize) || o.stopSize < STOP.sizeRange[0] || o.stopSize > STOP.sizeRange[1]) return { error: `The stop size must be a whole number from ${STOP.sizeRange[0]} to ${STOP.sizeRange[1]} cents.` };
   if (o.dipExit && !o.realBook) return { error: 'The dip exit needs real-book exits turned on.' };
   if (o.contractStop && !o.realBook) return { error: 'The contract stop needs real-book exits turned on.' };
+  if (o.noTrail && !o.contractStop) return { error: 'No profit trail needs the contract stop turned on, so a losing trade is still cut.' };
   return { options: o };
 }
 // Own-contract quote from the real order book. Bids are rounded down and asks up, so neither is ever flattering.
@@ -148,4 +152,4 @@ function contractStop(state, bidCents, entryCents, nowMs, cfg = {}) {
   state.since = null; return { sell: false };
 }
 
-module.exports = { STOP, downPaused, stopOn, contractStop, DIP, realBookOn, dipOn, parseOptions, realBookQuote, dipExit, LIMITS, CONFIRM, active, enableBlockers, buyAllowed, dayLossOk, shardCash, capCount, ownPrice, verifyFills, mismatch };
+module.exports = { STOP, downPaused, noTrailOn, stopOn, contractStop, DIP, realBookOn, dipOn, parseOptions, realBookQuote, dipExit, LIMITS, CONFIRM, active, enableBlockers, buyAllowed, dayLossOk, shardCash, capCount, ownPrice, verifyFills, mismatch };
