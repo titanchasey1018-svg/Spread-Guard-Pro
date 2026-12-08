@@ -6,7 +6,7 @@
 const TRAIL_KEEP = 0.70;
 // v289 Paper test: sell when Coinbase Now is more than SPOT_CUSHION dollars past the target against the bought side for 3.0s.
 const SPOT_CUSHION = 10, SPOT_CONFIRM_MS = 3000;
-function step(open, { side, bidCents, feeFn, nowMs, fastDrop = true, breakEven = true, stop = true, spotReversal = false, spotGap = null }) {
+function step(open, { side, bidCents, feeFn, nowMs, fastDrop = true, breakEven = true, stop = true, spotReversal = false, spotGap = null, noTrail = false }) {
   const bid = Number(bidCents);
   const hasBid = Number.isFinite(bid) && bid > 0 && open.count > 0;
   const net = hasBid
@@ -23,7 +23,8 @@ function step(open, { side, bidCents, feeFn, nowMs, fastDrop = true, breakEven =
   // Record the first time each protection arms. The server logs and clears open.cm150Notice.
   if (pk >= 0.75 && !open.cm150BeArmed) { open.cm150BeArmed = true; open.cm150BeArmedAt = nowMs; open.cm150Notice = `Crowd Momentum break-even lock armed (${side}): peak +$${pk.toFixed(2)}, now +$${net.toFixed(2)} net.`; }
   if (pk >= 1.50 && !open.cm150Armed) { open.cm150Armed = true; open.cm150Barrier = 1.50; open.cm150ArmedAt = nowMs; open.cm150Notice = `Crowd Momentum +$1.50 barrier armed (${side}): peak +$${pk.toFixed(2)}, now +$${net.toFixed(2)} net.`; }
-  if (open.cm150Armed) {
+  // v357: with noTrail on (Live trial switch, off by default) the profit barrier and the break-even lock never sell; the peak is still recorded and the contract stop, spot reversal and settlement still apply.
+  if (open.cm150Armed && !noTrail) {
     const fast = fastDrop && ((net <= 0.75) || ((pk - net) >= 0.50 && open.peakRealAt && (nowMs - open.peakRealAt) <= 1200));
     if (fast) return { action: 'SELL', exitKind: 'contract-profit',
       reason: `Crowd Momentum Fast-Drop Barrier (${side}): dropped from +$${pk.toFixed(2)} peak to +$${net.toFixed(2)} net.` };
@@ -35,7 +36,7 @@ function step(open, { side, bidCents, feeFn, nowMs, fastDrop = true, breakEven =
       if (open.cm150BreachMs >= 3000) return { action: 'SELL', exitKind: 'contract-profit',
         reason: `Crowd Momentum +$1.50 Barrier (${side}): real bid <= +$${floor.toFixed(2)} floor for 3.0s after +$${pk.toFixed(2)} peak (now +$${net.toFixed(2)} net).` };
     } else open.cm150BreachMs = 0;
-  } else if (open.cm150BeArmed && breakEven) {
+  } else if (open.cm150BeArmed && breakEven && !noTrail) {
     if (net <= 0.10) {
       open.cm150BeMs = Number(open.cm150BeMs || 0) + dtMs;
       if (open.cm150BeMs >= 2000) return { action: 'SELL', exitKind: 'contract-profit',

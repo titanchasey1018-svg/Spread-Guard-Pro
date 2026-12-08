@@ -2697,7 +2697,7 @@ function updateExitDecision(b,m,side,now){
     const hit = Cm150Exit.step(b.open, {
       side, bidCents: Number(side === 'UP' ? b.quote?.upBid : b.quote?.downBid), feeFn: feeFor, nowMs: Date.now(),
       fastDrop: b.settings?.cm150FastDropEnabled !== false, breakEven: b.settings?.cm150BreakEvenEnabled === true,
-      stop: b.settings?.cm150StopEnabled === true, spotReversal: _srOn, spotGap: _srGap }); // v280 Paper test: stop and break-even lock are OFF unless a setting turns them on.
+      stop: b.settings?.cm150StopEnabled === true, spotReversal: _srOn, spotGap: _srGap, noTrail: LiveTrial.noTrailOn(b) }); // v357 no-trail switch; v280 Paper test: stop and break-even lock are OFF unless a setting turns them on.
     if (hit) { d.action = hit.action; d.reason = hit.reason; d.exitKind = hit.exitKind; }
     else if (LiveTrial.stopOn(b) && b.running && b.quote?.source === 'book' && Date.now() - b.quote.bookTs < LiveTrial.DIP.bookMaxAgeMs && Number(b.open.avg) > 0) { // v320 contract stop, real bid only
       b.open.stopState = b.open.stopState || {};
@@ -3336,7 +3336,7 @@ function publicState(b) {
     kalshiIndex: indexFeed.snapshot(b),
     guard: b.guardDecision,
     armedLive: b.armedLive,
-    liveTrial: b.liveTrial ? { on: b.liveTrial.on === true, halt: b.liveTrial.halt || null, realBook: b.liveTrial.realBook === true, dipExit: b.liveTrial.dipExit === true, dipMinBid: b.liveTrial.dipMinBid || LiveTrial.DIP.minBid, dipDrop: b.liveTrial.dipDrop || LiveTrial.DIP.drop, contractStop: b.liveTrial.contractStop === true, stopSize: b.liveTrial.stopSize || LiveTrial.STOP.size, pauseDown: b.liveTrial.pauseDown === true } : null,
+    liveTrial: b.liveTrial ? { on: b.liveTrial.on === true, halt: b.liveTrial.halt || null, realBook: b.liveTrial.realBook === true, dipExit: b.liveTrial.dipExit === true, dipMinBid: b.liveTrial.dipMinBid || LiveTrial.DIP.minBid, dipDrop: b.liveTrial.dipDrop || LiveTrial.DIP.drop, contractStop: b.liveTrial.contractStop === true, stopSize: b.liveTrial.stopSize || LiveTrial.STOP.size, pauseDown: b.liveTrial.pauseDown === true, noTrail: b.liveTrial.noTrail === true } : null,
     enteredTicker: b.enteredTicker,
     entryEligibility: Entry.status(b),
     entryWindow: EntryWindow.evaluate(b.settings,b.market,Date.now()),
@@ -3646,7 +3646,7 @@ const server = http.createServer(async (req, res) => {
       if (r.error) return send(res, 400, { error: r.error });
       Object.assign(b.liveTrial, r.options);
       const o = r.options;
-      addLog(b, `Live trial options: real-book exits ${o.realBook ? 'ON' : 'off'}, high-price dip exit ${o.dipExit ? `ON (from ${o.dipMinBid}c, ${o.dipDrop}c dip)` : 'off'} Contract stop ${o.contractStop ? `ON (${o.stopSize}c)` : 'off'}. DOWN buys ${o.pauseDown ? 'PAUSED' : 'allowed'}.`, 'warn');
+      addLog(b, `Live trial options: real-book exits ${o.realBook ? 'ON' : 'off'}, high-price dip exit ${o.dipExit ? `ON (from ${o.dipMinBid}c, ${o.dipDrop}c dip)` : 'off'} Contract stop ${o.contractStop ? `ON (${o.stopSize}c)` : 'off'}. DOWN buys ${o.pauseDown ? 'PAUSED' : 'allowed'}. Profit trail ${o.noTrail ? 'OFF (no trail test)' : 'on'}.`, 'warn');
       ledger(() => TradeLedger.eventRow(b, 'trial-options', JSON.stringify(o)));
       persist();
       return send(res, 200, publicState(b));

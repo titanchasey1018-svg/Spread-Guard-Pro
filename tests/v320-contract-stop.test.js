@@ -28,7 +28,7 @@ test('the recorded -10c losers stop out and the usual winner dip does not (v319 
 test('options: stop size 6 to 15, needs real-book, off by default, turning real-book off needs the stop off', () => {
   assert.equal(L.stopOn(on({ realBook: true })), false); assert.equal(L.stopOn(on({ realBook: true, contractStop: true })), true);
   assert.equal(L.stopOn(on({ contractStop: true })), false, 'needs real-book');
-  assert.deepEqual(L.parseOptions({ realBook: true, contractStop: true }, {}).options, { realBook: true, dipExit: false, dipMinBid: 90, dipDrop: 4, contractStop: true, stopSize: 10, pauseDown: false });
+  assert.deepEqual(L.parseOptions({ realBook: true, contractStop: true }, {}).options, { realBook: true, dipExit: false, dipMinBid: 90, dipDrop: 4, contractStop: true, stopSize: 10, pauseDown: false, noTrail: false });
   assert.ok(L.parseOptions({ contractStop: true }, {}).error.includes('needs real-book'));
   for (const bad of [5, 16, 7.5, 'x']) assert.ok(L.parseOptions({ stopSize: bad }, { realBook: true }).error, String(bad));
   for (const ok of [6, 10, 15]) assert.equal(L.parseOptions({ stopSize: ok }, { realBook: true }).options.stopSize, ok);
